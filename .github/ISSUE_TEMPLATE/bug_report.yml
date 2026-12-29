@@ -1,0 +1,65 @@
+name: Report a problem
+description: Something doesn't work, or looks different in Somnium Space
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please look at **Common problems** in the user guide first. Don't attach avatar files, because most sellers don't allow sharing them.
+  - type: dropdown
+    id: step
+    attributes:
+      label: Where does it go wrong?
+      options:
+        - PhysBone Exporter (VRChat project)
+        - Check VRChat parts
+        - 1. Add toggles
+        - 2. Check the size
+        - 3. Merge parts
+        - 4. Combine materials
+        - 5. Add physics
+        - 6. Trim leftovers
+        - 7. Build the menu
+        - 8. Lock materials
+        - 9. Final check
+        - In Somnium Space, after the upload
+        - Somewhere else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Pictures help. You can drag them into this box.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: The result from the Debug version
+      description: Import the Debug version, repeat the step, press its copy button and paste the text here.
+      render: text
+  - type: textarea
+    id: errors
+    attributes:
+      label: Red errors in Unity's Console
+      description: Click the first red error and copy its full text.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version of the toolkit
+      description: Shown in small gray text under the list of steps.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Versions of Unity and the Somnium SDK
+      placeholder: Unity 6000.3, Somnium SDK 3.2.2
+  - type: input
+    id: avatar
+    attributes:
+      label: Avatar and shader
+      description: The avatar's name and shop page if you want to share them, and Poiyomi or lilToon with its version.

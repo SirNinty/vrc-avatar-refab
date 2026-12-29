@@ -1,0 +1,6 @@
+# Made by tools/build-packages.py
+/build/
+
+# System files
+.DS_Store
+Thumbs.db
