@@ -1,3 +1,5 @@
+![VRC Avatar Refab: from VRChat to Somnium Space](docs/images/banner.png)
+
 # VRC Avatar Refab
 
 **From VRChat to Somnium Space.** A free Unity toolkit that brings the VRChat avatar you already love to Somnium Space, with its toggles, physics and in-game menu.
@@ -31,7 +33,7 @@ Everything is in one window. Follow the steps in order, and skip the ones your a
 
 ## What you need
 
-- A Somnium avatar project. The toolkit was made with Unity 6000.3.28f1 (This is the current supported version that Somnium Space uses for their SDK) and Somnium SDK 3.2.2.
+- A Somnium avatar project. The toolkit was made with Unity 6000.3 and Somnium SDK 3.2.2.
 - The avatar's original VRChat project.
 - Poiyomi for URP 10.0.21 or newer, or lilToon 2.3.2 or newer, whichever the avatar uses.
 - For physics, MagicaCloth 2 or Dynamic Bone. Both are paid assets, and you only need one.
@@ -76,6 +78,8 @@ Thanks also to:
 
 - Shodah, the maker of AvatarForge, for tracing the bug that leaves the last menu page empty.
 - [BlackStartx](https://github.com/BlackStartx/VRC-Gesture-Manager), whose Gesture Manager inspired the practice menu.
+
+The character in the banner comes from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT License, Copyright (c) 2020 Microsoft).
 
 ## License
 
