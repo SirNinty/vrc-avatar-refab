@@ -267,6 +267,11 @@ namespace SomniumAvatarToolkit
                 choice.Weight = own.Special ? 3 : 1;
                 choice.Change = own.Special ? "special effect: its matcap " + own.Text + ", and becomes one flat color" : "its matcap shine becomes a flat color";
             }
+            else if (MaterialExtras.OtherMatcapSettings(m, matcap))
+            {
+                choice.Weight = 1;
+                choice.Change = "its matcap shine gets the settings of " + matcap.name;
+            }
             if (ChangesCubemap(m, cube))
             {
                 Shine own = Shine.OfCubemap(m), other = Shine.OfCubemap(cube);
@@ -281,6 +286,12 @@ namespace SomniumAvatarToolkit
             if (HasDetail(m))
             {
                 choice.Change += (choice.Change == "" ? "" : ". Also ") + "loses its fine detail texture, such as leather grain or fabric weave";
+                choice.Weight = Mathf.Max(choice.Weight, 2);
+            }
+            string light = MaterialExtras.OtherLight(m, StartOf(items));
+            if (light != "")
+            {
+                choice.Change += (choice.Change == "" ? "" : ". Also ") + light;
                 choice.Weight = Mathf.Max(choice.Weight, 2);
             }
             string lost = MaterialExtras.Lost(m, items.Select(i => i.Material));
@@ -298,7 +309,8 @@ namespace SomniumAvatarToolkit
             return On(m, "_DetailEnabled") && (Map(m, "_DetailTex") != null || Map(m, "_DetailNormalMap") != null);
         }
 
-        // One material can only have one cubemap and one matcap. The largest part that has one decides.
+        // One material can only have one cubemap and one matcap. The largest part that has one decides. The settings of the matcap
+        // come from the material that shows it most, and a picture makes it weaker on the others.
         static Material CubeSource(List<Item> items)
         {
             return items.OrderByDescending(i => i.Triangles.Length).Select(i => i.Material).FirstOrDefault(m => On(m, "_CubeMapEnabled") && Map(m, "_CubeMap") != null);
@@ -311,7 +323,8 @@ namespace SomniumAvatarToolkit
 
         static Material MatcapSource(List<Item> items)
         {
-            return items.OrderByDescending(i => i.Triangles.Length).Select(i => i.Material).FirstOrDefault(m => On(m, "_MatcapEnable") && Map(m, "_Matcap") != null);
+            List<Material> shiny = items.OrderByDescending(i => i.Triangles.Length).Select(i => i.Material).Where(m => MaterialExtras.MatcapStrength(m) > 0 && Map(m, "_Matcap") != null).ToList();
+            return shiny.Where(m => Map(m, "_Matcap") == Map(shiny[0], "_Matcap")).OrderByDescending(m => MaterialExtras.MatcapStrength(m)).FirstOrDefault();
         }
 
         static bool ChangesCubemap(Material m, Material source)
@@ -321,7 +334,7 @@ namespace SomniumAvatarToolkit
 
         static bool LosesMatcap(Material m, Material source)
         {
-            return On(m, "_MatcapEnable") && Number(m, "_MatcapReplace", 1) > 0 && Map(m, "_Matcap") != (source != null ? Map(source, "_Matcap") : null);
+            return MaterialExtras.MatcapStrength(m) > 0 && Map(m, "_Matcap") != (source != null ? Map(source, "_Matcap") : null);
         }
 
         string Problem()
@@ -860,11 +873,13 @@ namespace SomniumAvatarToolkit
                 bool hasAlpha = Map(m, "_AlphaMask") != null && Number(m, "_MainAlphaMaskMode", 0) > 0;
                 Color tint = m.HasProperty("_Color") ? m.GetColor("_Color").linear : Color.white;
                 float cubeAmount = On(m, "_CubeMapEnabled") ? Number(m, "_CubeMapBlendAmount", 1) : 0;
-                float capAmount = On(m, "_MatcapEnable") ? Number(m, "_MatcapReplace", 1) : 0;
+                float capAmount = matcap != null ? MaterialExtras.MatcapStrength(m) / MaterialExtras.MatcapStrength(matcap) : 0;
+                var cubeMaskOf = new MaterialExtras.Mask(m, "_CubeMapMask");
+                var capMaskOf = new MaterialExtras.Mask(m, "_MatcapMask");
 
                 // One material can only have one matcap, so a different one is replaced by its average color.
                 bool otherCap = LosesMatcap(m, matcap);
-                Color capColor = otherCap ? AverageMatcap(Map(m, "_Matcap")) * (m.HasProperty("_MatcapColor") ? m.GetColor("_MatcapColor").linear : Color.white) : Color.white;
+                MaterialExtras.FlatMatcap flat = otherCap ? new MaterialExtras.FlatMatcap(m, AverageMatcap(Map(m, "_Matcap"))) : null;
                 if (otherCap) log.AppendLine("  " + m.name + ": its matcap shine is now a flat color.");
                 if (ChangesCubemap(m, cube))
                     log.AppendLine("  " + m.name + ": now uses the reflection from " + cube.name + ".");
@@ -874,17 +889,17 @@ namespace SomniumAvatarToolkit
                     {
                         int from = Mathf.Clamp(y, 0, h - 1) * w + Mathf.Clamp(x, 0, w - 1);
                         int to = (item.Rect.y + y) * size.x + item.Rect.x + x;
-                        float cap = capAmount * caps[from].r / 255f;
+                        float cap = capMaskOf.Of(caps[from]);
                         Color c = ((Color)main[from]).linear * tint;
-                        if (otherCap) c = new Color(Mathf.Lerp(c.r, capColor.r, cap), Mathf.Lerp(c.g, capColor.g, cap), Mathf.Lerp(c.b, capColor.b, cap), c.a);
+                        if (otherCap) c = flat.Over(c, cap);
                         c = c.gamma;
                         c.a = main[from].a / 255f * (m.HasProperty("_Color") ? m.GetColor("_Color").a : 1f) * (hasAlpha ? alpha[from].r / 255f : 1f);
                         color[to] = c;
                         if (hasBump) normal[to] = Unpack(bump[from], bumpScale);
                         shade[to] = ao[from];
                         if (metals != null) metals[to] = MaterialExtras.Metal(metalSettings, shine[from], brightest);
-                        cubeMask[to] = Grey(cubeAmount * cubes[from].r / 255f);
-                        matcapMask[to] = Grey(otherCap ? 0 : cap);
+                        cubeMask[to] = Grey(cubeAmount * cubeMaskOf.Of(cubes[from]));
+                        matcapMask[to] = Grey(otherCap ? 0 : capAmount * cap);
                     }
             }
 
@@ -905,18 +920,15 @@ namespace SomniumAvatarToolkit
             if (material.HasProperty("_AlphaMask")) material.SetTexture("_AlphaMask", null);
             if (cube != null)
             {
-                material.SetTexture("_CubeMapMask", Save(cubeMask, size, 2, folder, name + "_CubeMask", false, false));
+                MaterialExtras.SetMask(material, "_CubeMapMask", Save(cubeMask, size, 2, folder, name + "_CubeMask", false, false));
                 material.SetFloat("_CubeMapBlendAmount", 1f);
             }
             if (metal != null) MaterialExtras.SetMetal(material, metal, Save(metals, size, 2, folder, name + "_Metal", false, false), brightest);
             if (matcap != null)
             {
-                foreach (string property in new[] { "_MatcapAdd", "_MatcapMixed" })
-                    if (material.HasProperty(property)) material.SetFloat(property, Number(matcap, property, 0));
-                material.SetColor("_MatcapColor", matcap.GetColor("_MatcapColor"));
+                MaterialExtras.CopyMatcap(matcap, material);
                 material.SetTexture("_Matcap", matcapTexture);
-                material.SetTexture("_MatcapMask", Save(matcapMask, size, 2, folder, name + "_MatcapMask", false, false));
-                material.SetFloat("_MatcapReplace", 1f); // the old strengths are in the mask
+                MaterialExtras.SetMask(material, "_MatcapMask", Save(matcapMask, size, 2, folder, name + "_MatcapMask", false, false));
                 material.SetFloat("_MatcapEnable", 1f);
                 material.EnableKeyword("POI_MATCAP0");
             }

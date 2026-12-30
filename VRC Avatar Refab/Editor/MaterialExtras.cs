@@ -163,6 +163,128 @@ namespace SomniumAvatarToolkit
             }
         }
 
+        // Lighting settings that can't differ inside one material.
+        internal static string OtherLight(Material m, Material start)
+        {
+            if (m == start) return "";
+            if (Number(m, "_ShadingEnabled") != Number(start, "_ShadingEnabled") || Number(m, "_LightingMode") != Number(start, "_LightingMode")) return "its shadows will look like those of " + start.name;
+            float change = Number(start, "_LightingMinLightBrightness") - Number(m, "_LightingMinLightBrightness");
+            return Mathf.Abs(change) < 0.2f ? "" : change < 0 ? "gets darker in dark places" : "gets brighter in dark places";
+        }
+
+        // ---------- Matcap ----------
+
+        // The ways in which Poiyomi can lay a matcap over the color. All of them are multiplied by the matcap's mask.
+        static readonly string[] MatcapBlends = { "_MatcapReplace", "_MatcapMultiply", "_MatcapAdd", "_MatcapMixed", "_MatcapScreen", "_MatcapAddToLight", "_MatcapEmissionStrength" };
+
+        // 0 when the first matcap doesn't show at all.
+        internal static float MatcapStrength(Material m)
+        {
+            return On(m, "_MatcapEnable") ? MatcapBlends.Sum(b => Mathf.Max(0, Number(m, b))) : 0;
+        }
+
+        // The same matcap picture, but laid over the color in another way. How strong it is doesn't matter, because the mask takes care of that.
+        internal static bool OtherMatcapSettings(Material m, Material source)
+        {
+            float own = MatcapStrength(m), other = source != null ? MatcapStrength(source) : 0;
+            if (own <= 0 || other <= 0 || m == source) return false;
+            return MatcapBlends.Any(b => Mathf.Abs(Number(m, b) / own - Number(source, b) / other) > 0.05f)
+                || new[] { "_MatcapIntensity", "_MatcapUVMode", "_MatcapBaseColorMix", "_MatcapBorder" }.Any(p => Mathf.Abs(Number(m, p) - Number(source, p)) > 0.05f)
+                || m.HasProperty("_MatcapColor") && source.HasProperty("_MatcapColor") && m.GetColor("_MatcapColor") != source.GetColor("_MatcapColor");
+        }
+
+        internal static void CopyMatcap(Material from, Material combined)
+        {
+            // _Matcap2 to _Matcap4 are the other matcaps, which Clean takes care of.
+            Copy(from, combined, n => n.StartsWith("_Matcap", StringComparison.OrdinalIgnoreCase) && !(n.Length > 7 && n[7] >= '2' && n[7] <= '4'));
+        }
+
+        // A matcap that can't stay, as one color. The same sum as in Poiyomi's shader.
+        internal class FlatMatcap
+        {
+            readonly Color color;
+            readonly float replace, multiply, add, mixed, screen;
+
+            public FlatMatcap(Material m, Color average)
+            {
+                Color tint = m.HasProperty("_MatcapColor") ? m.GetColor("_MatcapColor") : Color.white;
+                color = average * tint.linear * Get(m, "_MatcapIntensity", 1);
+                replace = Number(m, "_MatcapReplace") * tint.a;
+                multiply = Number(m, "_MatcapMultiply") * tint.a;
+                add = Number(m, "_MatcapAdd") * tint.a;
+                mixed = Number(m, "_MatcapMixed") * tint.a;
+                screen = Number(m, "_MatcapScreen") * tint.a;
+            }
+
+            public Color Over(Color under, float mask)
+            {
+                return new Color(One(under.r, color.r, mask), One(under.g, color.g, mask), One(under.b, color.b, mask), under.a);
+            }
+
+            float One(float under, float cap, float mask)
+            {
+                under = Mathf.Lerp(under, cap, replace * mask);
+                under *= Mathf.Lerp(1, cap, multiply * mask);
+                under += cap * add * mask;
+                under = Mathf.Lerp(under, 1 - (1 - under) * (1 - cap), screen * mask);
+                return Mathf.Clamp01(under * (1 + cap * mixed * mask));
+            }
+        }
+
+        // ---------- Masks ----------
+
+        // Which channel of a mask a material reads, and whether it turns it around.
+        internal class Mask
+        {
+            readonly int channel;
+            readonly bool invert;
+
+            public Mask(Material m, string name)
+            {
+                channel = (int)Get(m, name + "Channel", 0);
+                invert = On(m, name + "Invert");
+            }
+
+            public float Of(Color32 raw) { return Turn(Channel(raw, channel), invert); }
+        }
+
+        // Gives the combined material a mask that has the old settings worked in, so those go back to normal.
+        internal static void SetMask(Material combined, string name, Texture picture)
+        {
+            Shader shader = combined.shader;
+            for (int i = 0; i < shader.GetPropertyCount(); i++)
+            {
+                string property = shader.GetPropertyName(i);
+                if (property.Length == name.Length || !property.StartsWith(name, StringComparison.Ordinal)) continue;
+                switch (shader.GetPropertyType(i))
+                {
+                    case UnityEngine.Rendering.ShaderPropertyType.Vector: combined.SetVector(property, shader.GetPropertyDefaultVectorValue(i)); break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Float:
+                    case UnityEngine.Rendering.ShaderPropertyType.Range: combined.SetFloat(property, shader.GetPropertyDefaultFloatValue(i)); break;
+                }
+            }
+            combined.SetTexture(name, picture);
+            combined.EnableKeyword("PROP_" + name.TrimStart('_').ToUpperInvariant()); // Poiyomi doesn't look at the matcap's mask without it
+        }
+
+        static void Copy(Material from, Material to, Func<string, bool> wanted)
+        {
+            Shader shader = to.shader;
+            for (int i = 0; i < shader.GetPropertyCount(); i++)
+            {
+                string name = shader.GetPropertyName(i);
+                if (!wanted(name) || !from.HasProperty(name)) continue;
+                switch (shader.GetPropertyType(i))
+                {
+                    case UnityEngine.Rendering.ShaderPropertyType.Color: to.SetColor(name, from.GetColor(name)); break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Vector: to.SetVector(name, from.GetVector(name)); break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Texture: if (!FollowsUvs(to, name)) to.SetTexture(name, from.GetTexture(name)); break;
+                    case UnityEngine.Rendering.ShaderPropertyType.Int: to.SetInteger(name, from.GetInteger(name)); break;
+                    default: to.SetFloat(name, from.GetFloat(name)); break;
+                }
+            }
+        }
+
         // ---------- Metal ----------
 
         internal const string MetalMap = "_MochieMetallicMaps";
