@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VRC Avatar Refab</title>
+<meta name="description" content="A free Unity toolkit that brings VRChat avatars to Somnium Space, with their toggles, physics and in-game menu.">
+<meta property="og:image" content="https://sirninty.github.io/vrc-avatar-refab/images/banner.png">
+<style>
+:root { color-scheme: dark; --line: #2b3350; --accent: #5fd4e8; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #0f1322; color: #e6e9f4; font: 17px/1.6 system-ui, "Segoe UI", sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 20px 56px; }
+img { width: 100%; height: auto; border-radius: 12px; display: block; }
+h1 { font-size: 30px; line-height: 1.2; margin: 32px 0 8px; }
+h2 { font-size: 21px; margin: 36px 0 8px; }
+a { color: var(--accent); }
+.add { display: inline-block; margin: 12px 0 16px; padding: 13px 26px; border-radius: 8px; background: var(--accent); color: #0a1020; font-weight: 700; text-decoration: none; }
+.add:hover { background: #8be3f2; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.link { display: flex; gap: 8px; margin: 8px 0; }
+.link input { flex: 1; min-width: 0; padding: 10px 12px; font: 15px/1.4 ui-monospace, Consolas, monospace; color: inherit; background: #171d31; border: 1px solid var(--line); border-radius: 8px; }
+.link button { padding: 10px 18px; font: inherit; color: inherit; background: #26304f; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+li { margin: 6px 0; }
+.note { border-left: 3px solid var(--accent); padding: 4px 0 4px 16px; margin: 24px 0; }
+footer { margin-top: 44px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 15px; color: #a5adc6; }
+</style>
+</head>
+<body>
+<main>
+<img src="images/banner.png" width="1280" height="640" alt="VRC Avatar Refab: from VRChat to Somnium Space">
+<h1>Install with ALCOM or VCC</h1>
+<p>Add this once, and your package manager will offer every new version.</p>
+<a class="add" href="vcc://vpm/addRepo?url=https%3A%2F%2Fsirninty.github.io%2Fvrc-avatar-refab%2Findex.json">Add to ALCOM or VCC</a>
+<p>If the button does nothing, add this link by hand, in the list of repositories in your package manager:</p>
+<div class="link">
+<input id="url" readonly aria-label="Repository link" value="https://sirninty.github.io/vrc-avatar-refab/index.json">
+<button id="copy" type="button">Copy</button>
+</div>
+<h2>Then add one package to each project</h2>
+<ul>
+<li><strong>PhysBone Exporter</strong> goes in your <strong>VRChat project</strong>.</li>
+<li><strong>VRC Avatar Refab</strong> goes in your <strong>Somnium project</strong>. If that project isn't in the list of your package manager yet, add it as an existing project first.</li>
+</ul>
+<p>Save a backup of both projects first. Both tools are in Unity's top menu, under Tools.</p>
+<p class="note">Somnium projects use Unity 6. If VCC doesn't accept yours, use <a href="https://vrc-get.anatawa12.com/alcom/">ALCOM</a> or the <a href="https://github.com/SirNinty/vrc-avatar-refab/releases/latest">normal download</a>.</p>
+<h2>Next</h2>
+<p><a href="VRC%20Avatar%20Refab%20-%20User%20guide.pdf">Read the user guide (PDF)</a>, or see <a href="https://github.com/SirNinty/vrc-avatar-refab">what the toolkit does</a>.</p>
+<footer>Made by SirNinty. This is an unofficial community tool. It is not made or endorsed by Somnium Space or VRChat.</footer>
+</main>
+<script>
+document.getElementById("copy").addEventListener("click", async function () {
+  const url = document.getElementById("url");
+  url.select();
+  try { await navigator.clipboard.writeText(url.value); } catch (e) { document.execCommand("copy"); }
+  this.textContent = "Copied";
+});
+</script>
+</body>
+</html>

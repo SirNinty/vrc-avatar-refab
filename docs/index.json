@@ -1,0 +1,61 @@
+{
+  "name": "VRC Avatar Refab",
+  "id": "com.sirninty.vpm",
+  "url": "https://sirninty.github.io/vrc-avatar-refab/index.json",
+  "author": "SirNinty",
+  "packages": {
+    "com.sirninty.vrc-avatar-refab": {
+      "versions": {
+        "1.0.0": {
+          "name": "com.sirninty.vrc-avatar-refab",
+          "displayName": "VRC Avatar Refab",
+          "version": "1.0.0",
+          "description": "For your Somnium project. Brings the toggles, physics and menu of a VRChat avatar to Somnium Space.",
+          "unity": "6000.0",
+          "author": {
+            "name": "SirNinty",
+            "email": "56172602+SirNinty@users.noreply.github.com",
+            "url": "https://github.com/SirNinty"
+          },
+          "license": "MIT",
+          "documentationUrl": "https://sirninty.github.io/vrc-avatar-refab/VRC%20Avatar%20Refab%20-%20User%20guide.pdf",
+          "changelogUrl": "https://github.com/SirNinty/vrc-avatar-refab/blob/main/CHANGELOG.md",
+          "licensesUrl": "https://github.com/SirNinty/vrc-avatar-refab/blob/main/LICENSE",
+          "vpmDependencies": {},
+          "legacyFolders": {
+            "Assets\\VRC Avatar Refab": "861d975a684e1db68893494117bb0c66",
+            "Assets\\Somnium Avatar Toolkit": "861d975a684e1db68893494117bb0c66"
+          },
+          "url": "https://sirninty.github.io/vrc-avatar-refab/packages/com.sirninty.vrc-avatar-refab-1.0.0.zip",
+          "zipSHA256": "22c11c88a48eaac020021883c8a279d796d10873f539c8dd7b31097b334c5c1e"
+        }
+      }
+    },
+    "com.sirninty.physbone-exporter": {
+      "versions": {
+        "1.0.0": {
+          "name": "com.sirninty.physbone-exporter",
+          "displayName": "PhysBone Exporter (for VRC Avatar Refab)",
+          "version": "1.0.0",
+          "description": "For your VRChat project. Saves the PhysBones and toggles of an avatar for VRC Avatar Refab.",
+          "unity": "2022.3",
+          "author": {
+            "name": "SirNinty",
+            "email": "56172602+SirNinty@users.noreply.github.com",
+            "url": "https://github.com/SirNinty"
+          },
+          "license": "MIT",
+          "documentationUrl": "https://sirninty.github.io/vrc-avatar-refab/VRC%20Avatar%20Refab%20-%20User%20guide.pdf",
+          "changelogUrl": "https://github.com/SirNinty/vrc-avatar-refab/blob/main/CHANGELOG.md",
+          "licensesUrl": "https://github.com/SirNinty/vrc-avatar-refab/blob/main/LICENSE",
+          "vpmDependencies": {},
+          "legacyFolders": {
+            "Assets\\PhysBone Exporter": "dd316aa525aa853603bbbeedcbd87afb"
+          },
+          "url": "https://sirninty.github.io/vrc-avatar-refab/packages/com.sirninty.physbone-exporter-1.0.0.zip",
+          "zipSHA256": "eb69fe42f37455aa31f19e0cd4a66f659fd7fc341536717a43fb5c549996d153"
+        }
+      }
+    }
+  }
+}

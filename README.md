@@ -4,7 +4,7 @@
 
 **From VRChat to Somnium Space.** A free Unity toolkit that brings the VRChat avatar you already love to Somnium Space, with its toggles, physics and in-game menu.
 
-[**Download**](../../releases/latest) · [**User guide (PDF)**](docs/VRC%20Avatar%20Refab%20-%20User%20guide.pdf) · [**Report a problem**](../../issues/new/choose)
+[**Add to ALCOM or VCC**](https://sirninty.github.io/vrc-avatar-refab/) · [**Download**](../../releases/latest) · [**User guide (PDF)**](docs/VRC%20Avatar%20Refab%20-%20User%20guide.pdf) · [**Report a problem**](../../issues/new/choose)
 
 ![Step 9 of the toolkit, with a green line that says Ready to upload and OK beside every limit](docs/images/final-check.png)
 
@@ -40,11 +40,23 @@ Everything is in one window. Follow the steps in order, and skip the ones your a
 
 ## Install
 
-1. Save a backup of both projects.
-2. Download the zip from [Releases](../../releases/latest) and unzip it.
-3. In your **VRChat project**, import `PhysBone Exporter.unitypackage`.
-4. In your **Somnium project**, import `VRC Avatar Refab (Release).unitypackage`.
-5. Follow the [user guide](docs/VRC%20Avatar%20Refab%20-%20User%20guide.pdf). Both tools are in Unity's top menu, under **Tools**.
+Save a backup of both projects first.
+
+### With ALCOM or VCC
+
+1. Open the [install page](https://sirninty.github.io/vrc-avatar-refab/) and press **Add to ALCOM or VCC**, or add this link to the repositories in your package manager: `https://sirninty.github.io/vrc-avatar-refab/index.json`
+2. Add **PhysBone Exporter** to your **VRChat project**.
+3. Add **VRC Avatar Refab** to your **Somnium project**. If it isn't in the list of projects yet, add it as an existing project first.
+
+New versions then show up as updates. Somnium projects use Unity 6, so if VCC doesn't accept yours, use [ALCOM](https://vrc-get.anatawa12.com/alcom/) or the download below.
+
+### With the download
+
+1. Download the zip from [Releases](../../releases/latest) and unzip it.
+2. In your **VRChat project**, import `PhysBone Exporter.unitypackage`.
+3. In your **Somnium project**, import `VRC Avatar Refab (Release).unitypackage`.
+
+Then follow the [user guide](docs/VRC%20Avatar%20Refab%20-%20User%20guide.pdf). Both tools are in Unity's top menu, under **Tools**.
 
 ## What it can't do
 
@@ -58,11 +70,11 @@ Only convert avatars you have the right to use. Some sellers allow their avatars
 
 ## Report a problem
 
-Import the Debug version from the same download. It works the same, but adds buttons that copy each result. Then [open a report](../../issues/new/choose) and paste the result into it.
+Import the Debug version from the [download](../../releases/latest). If you installed with ALCOM or VCC, remove VRC Avatar Refab there first. The Debug version works the same, but adds buttons that copy each result. Then [open a report](../../issues/new/choose) and paste the result into it.
 
 ## For developers
 
-The source is in `VRC Avatar Refab/Editor` (Somnium project) and `PhysBone Exporter/Editor` (VRChat project). To build the packages, run `python3 tools/build-packages.py`. It needs only Python 3, and puts the packages in `build`.
+The source is in `VRC Avatar Refab/Editor` (Somnium project) and `PhysBone Exporter/Editor` (VRChat project). To build the packages, run `python3 tools/build-packages.py`. It needs only Python 3, and puts the packages in `build`. It also makes the packages for ALCOM and VCC in `docs`, which are offered to everyone once they are pushed.
 
 ## Credits
 
