@@ -5,6 +5,8 @@
 - Quick setup: one page does all nine steps in one go, on a copy of the avatar. It only asks what it can't know, such as which clothes may go when there are too many triangles. The nine steps are still there for changes afterwards.
 - Step 4 can combine materials that share the same lighting sliders.
 - Step 4 can combine clothes that change color together, with a combined material for each color.
+- Step 7 suggests a color slider together with the toggle of the same clothes, and says so when one is missing.
+- Step 8 only warns about sliders that are in the menu.
 - PhysBone Exporter has one button, Export everything, which puts the toggles and physics in one package and opens Somnium's exporter. The separate buttons are under it.
 - Step 5 finds the physics file by itself when it came with the toggles package.
 

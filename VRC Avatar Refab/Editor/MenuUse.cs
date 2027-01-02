@@ -44,6 +44,42 @@ namespace SomniumAvatarToolkit
             return live;
         }
 
+        // The animations that the menu can change, also by way of other layers. VRCFury puts many toggles in one blend tree,
+        // and there only the branches that react to the menu count.
+        internal static HashSet<AnimationClip> Moving(AnimatorController controller, IEnumerable<string> parameters)
+        {
+            var moving = new HashSet<string>(parameters);
+            var found = new HashSet<AnimationClip>();
+            var layers = controller.layers;
+            for (bool more = true; more;)
+            {
+                int before = moving.Count + found.Count;
+                foreach (var layer in layers)
+                {
+                    if (layer.stateMachine == null) continue;
+                    var states = RestingTiles.States(layer.stateMachine);
+                    if (states.Count == 1 && states[0].motion is BlendTree) found.UnionWith(Branches((BlendTree)states[0].motion, moving));
+                    else if (layer.syncedLayerIndex >= 0 || MenuPage.ParametersOf(layer.stateMachine).Overlaps(moving)) found.UnionWith(states.SelectMany(s => Clips(s.motion)));
+                }
+                moving.UnionWith(found.SelectMany(Parameters).Select(b => b.propertyName));
+                more = moving.Count + found.Count > before;
+            }
+            return found;
+        }
+
+        static IEnumerable<AnimationClip> Branches(BlendTree tree, HashSet<string> moving)
+        {
+            bool direct = tree.blendType == BlendTreeType.Direct;
+            bool all = !direct && (moving.Contains(tree.blendParameter) || tree.blendType != BlendTreeType.Simple1D && moving.Contains(tree.blendParameterY));
+            foreach (var child in tree.children)
+            {
+                if (all || direct && moving.Contains(child.directBlendParameter))
+                    foreach (var clip in Clips(child.motion)) yield return clip;
+                else if (child.motion is BlendTree)
+                    foreach (var clip in Branches((BlendTree)child.motion, moving)) yield return clip;
+            }
+        }
+
         static IEnumerable<EditorCurveBinding> Parameters(AnimationClip clip)
         {
             return AnimationUtility.GetCurveBindings(clip).Where(b => b.type == typeof(Animator) && b.path.Length == 0);

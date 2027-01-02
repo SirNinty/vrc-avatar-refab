@@ -149,9 +149,7 @@ namespace SomniumAvatarToolkit
                 var moving = new HashSet<string>();
                 if (menu != null && controller != null)
                 {
-                    var layers = controller.layers;
-                    var used = MenuUse.Live(controller, menu).Where(i => layers[i].stateMachine != null).SelectMany(i => RestingTiles.States(layers[i].stateMachine)).SelectMany(s => MenuUse.Clips(s.motion)).Distinct();
-                    moving.UnionWith(Fades.Uses(used).Select(u => u.Property + " on " + u.Path.Substring(u.Path.LastIndexOf('/') + 1)));
+                    moving.UnionWith(Fades.Uses(MenuUse.Moving(controller, menu)).Select(u => u.Property + " on " + u.Path.Substring(u.Path.LastIndexOf('/') + 1)));
                 }
                 onlyLighting = unsure.All(u => Fades.IsLighting(u.Split(' ')[0]) || menu != null && controller != null && !moving.Contains(u));
             }

@@ -139,7 +139,7 @@ namespace SomniumAvatarToolkit
         }
 
         // Which clips each parameter blends or plays through.
-        static void Read(AnimatorStateMachine machine, Dictionary<string, HashSet<AnimationClip>> driven)
+        internal static void Read(AnimatorStateMachine machine, Dictionary<string, HashSet<AnimationClip>> driven)
         {
             foreach (var child in machine.states)
             {
@@ -169,7 +169,7 @@ namespace SomniumAvatarToolkit
             return motion is AnimationClip ? new[] { (AnimationClip)motion } : new AnimationClip[0];
         }
 
-        static void Add(Dictionary<string, HashSet<AnimationClip>> driven, string parameter, IEnumerable<AnimationClip> clips)
+        internal static void Add(Dictionary<string, HashSet<AnimationClip>> driven, string parameter, IEnumerable<AnimationClip> clips)
         {
             if (string.IsNullOrEmpty(parameter)) return;
             HashSet<AnimationClip> known;

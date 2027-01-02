@@ -249,6 +249,7 @@ namespace SomniumAvatarToolkit
             }
 
             EditorGUILayout.Space();
+            if (Event.current.type == EventType.Layout) FindMissingColors();
             foreach (var item in items.Where(i => i.Ticked && i.Kind != Kind.Gap).ToList()) DrawItem(item);
             var leftOut = items.Where(i => !i.Ticked && i.Kind != Kind.Gap).ToList();
             var usable = leftOut.Where(CanUse).ToList();
@@ -331,6 +332,14 @@ namespace SomniumAvatarToolkit
                     GUILayout.Space(ideas.Count > 0 ? 44 : 22);
                     GUILayout.Label(EditorGUIUtility.IconContent("console.warnicon.sml"), GUILayout.Width(20));
                     GUILayout.Label(glow, EditorStyles.wordWrappedMiniLabel, GUILayout.ExpandWidth(true));
+                }
+            List<Item> colors;
+            if (item.Ticked && missing.TryGetValue(item, out colors))
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    GUILayout.Space(ideas.Count > 0 ? 44 : 22);
+                    GUILayout.Label("Not in the menu, but it goes with this: " + string.Join(", ", colors.Select(c => c.Label)), EditorStyles.wordWrappedMiniLabel, GUILayout.ExpandWidth(true));
+                    if (GUILayout.Button("Add", GUILayout.Width(50))) EditorApplication.delayCall += () => { foreach (var color in colors) color.Ticked = true; Repaint(); };
                 }
             if (!item.Open) return;
             EditorGUI.indentLevel += 2;
@@ -468,6 +477,13 @@ namespace SomniumAvatarToolkit
             var noEffect = wanted.Where(i => !must(i) && GlowNote(i) == GlowCheck.Nothing).ToList();
             wanted = wanted.Except(noEffect).ToList();
             MenuPlan.HardToSee = new HashSet<Item>(wanted.Where(i => GlowNote(i) != null));
+            MenuPlan.Toggles = new Dictionary<Item, List<Item>>();
+            if (pairs != null)
+                foreach (var item in wanted)
+                {
+                    var toggles = pairs.TogglesOf(item, wanted);
+                    if (toggles.Count > 0) MenuPlan.Toggles[item] = toggles;
+                }
             var real = wanted.Where(Counts).ToList();
             // An item with several buttons takes more than one place.
             plan = MenuPlan.Make(real, Mathf.Max(1, MaxShown - real.Sum(i => Mathf.Max(0, Count(i) - 1))));
@@ -592,6 +608,23 @@ namespace SomniumAvatarToolkit
             {
                 EditorUtility.ClearProgressBar();
             }
+        }
+
+        [NonSerialized] ColorPairs pairs; // which colors belong to which toggles
+        [NonSerialized] Dictionary<Item, List<Item>> missing = new Dictionary<Item, List<Item>>(); // toggles in the menu whose colors aren't
+
+        void FindMissingColors()
+        {
+            missing = new Dictionary<Item, List<Item>>();
+            if (pairs == null || plan != null || !keepColors) return;
+            var inMenu = items.Where(i => i.Ticked && i.Kind != Kind.Gap).ToList();
+            foreach (var color in items.Where(i => !i.Ticked && i.Kind != Kind.Gap && CanUse(i) && GlowNote(i) == null && !i.Parts.All(leftovers.Contains)))
+                foreach (var toggle in pairs.TogglesOf(color, inMenu))
+                {
+                    List<Item> list;
+                    if (!missing.TryGetValue(toggle, out list)) missing.Add(toggle, list = new List<Item>());
+                    list.Add(color);
+                }
         }
 
         void UsePlan()
@@ -1361,6 +1394,13 @@ namespace SomniumAvatarToolkit
             FindGone();
             foreach (var item in found) LeaveOutGone(item);
             glowNotes = GlowCheck.Find(avatar, controller);
+            try { pairs = new ColorPairs(avatar, controller); }
+            catch (Exception e)
+            {
+                // Without it, colors are suggested by their names.
+                pairs = null;
+                Debug.LogException(e);
+            }
             return found;
         }
 

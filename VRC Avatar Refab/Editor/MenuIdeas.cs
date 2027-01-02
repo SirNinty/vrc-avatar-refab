@@ -20,6 +20,7 @@ namespace SomniumAvatarToolkit
         public List<Item> NoEffect = new List<Item>(); // left out: nobody would see it change anything
         internal static HashSet<Item> Must = new HashSet<Item>(); // the user wants these in the menu
         internal static HashSet<Item> HardToSee = new HashSet<Item>(); // the first to go when there is no room
+        internal static Dictionary<Item, List<Item>> Toggles = new Dictionary<Item, List<Item>>(); // color items, with the toggles of the same clothes
         public int Total;
 
         // Players rarely miss these. They correct how VRChat's worlds light an avatar.
@@ -34,13 +35,22 @@ namespace SomniumAvatarToolkit
             var plan = new MenuPlan();
             var left = items.ToList(); // in the menu, and not in a group
             Func<int> total = () => left.Count + plan.Ideas.Count;
+            // A color is worth most while its clothes can be put on. Those that the user asked for bring their colors along.
+            Func<Item, float> costOf = item =>
+            {
+                float cost = CostToDrop(item);
+                List<Item> toggles;
+                if (cost >= 1000f || HardToSee.Contains(item) || !Toggles.TryGetValue(item, out toggles)) return cost;
+                if (toggles.Any(Must.Contains)) return 500f;
+                return toggles.Any(t => left.Contains(t) || plan.Ideas.Any(i => i.Items.Contains(t))) ? Math.Max(cost, 10f) : cost;
+            };
             while (total() > limit)
             {
                 float best = float.MaxValue;
                 Action act = null;
                 foreach (var item in Enumerable.Reverse(left).Where(i => i.Kind != SomniumMenuModel.Kind.Gesture))
                 {
-                    float cost = CostToDrop(item);
+                    float cost = costOf(item);
                     if (cost >= best) continue;
                     best = cost;
                     var dropped = item;
@@ -49,7 +59,7 @@ namespace SomniumAvatarToolkit
                 // On an avatar with very much, a whole group can matter less than what is still left.
                 foreach (var idea in plan.Ideas)
                 {
-                    float cost = idea.Items.Sum(i => CostToDrop(i)) * 0.6f;
+                    float cost = idea.Items.Sum(costOf) * 0.6f;
                     if (cost >= best) continue;
                     best = cost;
                     var dropped = idea;
@@ -100,7 +110,7 @@ namespace SomniumAvatarToolkit
             if (IsTuning(item)) return Useful.IsMatch(item.Label) ? 2f : 0.9f;
             // A player who can recolor clothes and hair misses that more than one of many accessories.
             if (item.IsColor && Clothes.IsMatch(item.Label)) return 10f;
-            if (item.IsColor) return 5f;
+            if (item.IsColor) return 6.5f;
             // Something to wear, going by its name or by where its mesh sits. The rest is often a gadget's setting.
             bool known = MenuIdea.Known(item);
             return item.Kind == SomniumMenuModel.Kind.Slider ? (known ? 5.5f : 4f) : item.IsType ? (known ? 20f : 7f) : known ? 8f : 2.5f;

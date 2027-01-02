@@ -71,6 +71,13 @@ namespace SomniumAvatarToolkit
             return false;
         }
 
+        // Whether this setting has the material's name behind it, so that it only moves this one.
+        internal static bool IsNamed(Material material, string property)
+        {
+            string setting, suffix;
+            return CanLock(material) && Split(material, property, out setting, out suffix);
+        }
+
         static readonly Regex Lighting = new Regex(@"^_(Lighting\w*|PP\w+Multiplier)$");
 
         // How bright the avatar looks in the world's light. Such a slider moves every material of a mesh in the same way.
