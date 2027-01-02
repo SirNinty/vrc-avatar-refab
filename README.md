@@ -14,7 +14,9 @@ More VRChat players are trying Somnium Space, especially now that Dreamport is h
 
 ## What it does
 
-Everything is in one window. Follow the steps in order, and skip the ones your avatar doesn't need.
+**Quick setup** does nearly everything with one button, on a copy of your avatar. It only asks what it can't know, such as which clothes may go when there are too many triangles. The toggles, colors, physics and menu are then ready to try in Play mode.
+
+The same work is also split into steps, so you can change the result or do it yourself:
 
 | Step | What it does |
 | --- | --- |
@@ -56,13 +58,19 @@ New versions then show up as updates. Somnium projects use Unity 6, so if VCC do
 2. In your **VRChat project**, import `PhysBone Exporter.unitypackage`.
 3. In your **Somnium project**, import `VRC Avatar Refab (Release).unitypackage`.
 
-Then follow the [user guide](docs/VRC%20Avatar%20Refab%20-%20User%20guide.pdf). Both tools are in Unity's top menu, under **Tools**.
+## In short
+
+1. In the VRChat project, open **Tools > PhysBone Exporter** and press **Export everything**.
+2. In the Somnium project, import the package it saved, and convert the avatar with Somnium's Avatar Converter.
+3. Open **Tools > VRC Avatar Refab**, pick the avatar and press **Set up this avatar**.
+
+For the details, follow the [user guide](docs/VRC%20Avatar%20Refab%20-%20User%20guide.pdf). Both tools are in Unity's top menu, under **Tools**.
 
 ## What it can't do
 
 - Contacts and constraints don't work in Somnium, and the toolkit can't rebuild them yet.
 - Menu presets that change a whole outfit at once are lost. Step 7 can make sets of clothes that switch each other off.
-- It has been tested on three avatars so far, so yours may bring up something new. If it does, please report it.
+- It has been tested on four avatars so far, so yours may bring up something new. If it does, please report it.
 
 ## Check the avatar's terms
 
