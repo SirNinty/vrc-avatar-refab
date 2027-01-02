@@ -1211,12 +1211,51 @@ namespace SomniumAvatarToolkit
                     var names = new[] { "None" }.Concat(Gestures.Select(g => Nice(g.Key))).ToArray();
                     int place = Mathf.Max(0, Array.FindIndex(Gestures, g => g.Value == now) + 1);
                     int picked = EditorGUILayout.Popup(gesture.Label, place, names);
-                    if (picked != place) SetValue(animator, types, gesture.Parts[0], picked == 0 ? 0f : Gestures[picked - 1].Value);
+                    if (picked == place) continue;
+                    if (place > 0) RunActions(animator, types, gesture.Parts[0], Gestures[place - 1].Key, false);
+                    SetValue(animator, types, gesture.Parts[0], picked == 0 ? 0f : Gestures[picked - 1].Value);
+                    if (picked > 0) RunActions(animator, types, gesture.Parts[0], Gestures[picked - 1].Key, true);
                 }
                 if (GUILayout.Button("Reset everything", GUILayout.Height(24)))
+                {
+                    foreach (var gesture in items.Where(i => i.Kind == Kind.Gesture && i.Ticked))
+                    {
+                        int held = Array.FindIndex(Gestures, g => g.Value == Mathf.RoundToInt(GetValue(animator, types, gesture.Parts[0])));
+                        if (held >= 0) RunActions(animator, types, gesture.Parts[0], Gestures[held].Key, false);
+                    }
                     foreach (var item in items.Where(i => i.Ticked && i.Kind != Kind.Gap)) SetValue(animator, types, Get(item).Parameter, Get(item).Default);
+                }
             }
+            if (items.Any(i => i.Kind == Kind.Gesture && i.Ticked))
+                EditorGUILayout.LabelField("Gestures show what they change on the avatar, such as the face. The fingers don't move here.", EditorStyles.wordWrappedMiniLabel);
             Repaint();
+        }
+
+        // What the user added to a gesture in Somnium's own settings, such as showing an item. Letting go puts back the default.
+        void RunActions(Animator animator, Types types, string hand, string gesture, bool held)
+        {
+            SerializedObject data;
+            SerializedProperty config;
+            if (!FindConfig(out data, out config)) return;
+            var list = data.FindProperty(config.propertyPath.Substring(0, config.propertyPath.Length - "AnimationsConfig".Length) + "GesturesConfig." + (hand == "GestureRight" ? "RightHandGestures" : "LeftHandGestures"));
+            var parameters = config.FindPropertyRelative("Parameters");
+            if (list == null) return;
+            for (int i = 0; i < list.arraySize; i++)
+            {
+                var type = list.GetArrayElementAtIndex(i).FindPropertyRelative("Type");
+                if (type.enumValueIndex < 0 || type.enumNames[type.enumValueIndex] != gesture) continue;
+                var actions = list.GetArrayElementAtIndex(i).FindPropertyRelative("AnimatorActions");
+                for (int a = 0; a < actions.arraySize; a++)
+                {
+                    string name = actions.GetArrayElementAtIndex(a).FindPropertyRelative("TransitionName").stringValue;
+                    if (name == hand) continue;
+                    float value = held ? actions.GetArrayElementAtIndex(a).FindPropertyRelative("Value").floatValue : 0f;
+                    for (int p = 0; !held && p < parameters.arraySize; p++)
+                        if (parameters.GetArrayElementAtIndex(p).FindPropertyRelative("Name").stringValue == name)
+                            value = parameters.GetArrayElementAtIndex(p).FindPropertyRelative("DefaultValue").floatValue;
+                    SetValue(animator, types, name, value);
+                }
+            }
         }
 
         static string Nice(string gesture)
