@@ -80,6 +80,27 @@ namespace SomniumAvatarToolkit
             static GUIStyle style;
         }
 
+        // What one step did for Quick setup. "Check" means that it is done, but there is something to look at.
+        internal enum Level { Done, Skipped, Check, Stopped }
+
+        internal class Outcome
+        {
+            public Level Level;
+            public string Text, Detail;
+
+            public static Outcome Done(string text, string detail = "") { return new Outcome { Level = Level.Done, Text = text, Detail = detail }; }
+            public static Outcome Skip(string text) { return new Outcome { Level = Level.Skipped, Text = text, Detail = "" }; }
+            public static Outcome Check(string text, string detail = "") { return new Outcome { Level = Level.Check, Text = text, Detail = detail }; }
+            public static Outcome Stop(string text, string detail = "") { return new Outcome { Level = Level.Stopped, Text = text, Detail = detail }; }
+
+            // The list that a tool put under "Check these", or "".
+            public static string ToCheck(string report)
+            {
+                int start = report.IndexOf("\nCheck these:", StringComparison.Ordinal);
+                return start < 0 ? "" : report.Substring(start + "\nCheck these:".Length).Trim();
+            }
+        }
+
         protected abstract void Draw();
 
         // The avatar or animator is not the one this page last saw.
@@ -87,6 +108,9 @@ namespace SomniumAvatarToolkit
 
         // The page was opened from another step.
         protected virtual void OnOpened() { }
+
+        // The project changed while this page was open.
+        internal virtual void OnProjectChanged() { }
 
         internal void Refresh(bool opened)
         {

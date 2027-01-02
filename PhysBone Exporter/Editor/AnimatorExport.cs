@@ -76,8 +76,8 @@ namespace AvatarTools
             public byte[] Asset, Meta;
         }
 
-        // Returns a message for the user, or "" when they cancelled.
-        public static string Run(GameObject avatar, AnimatorController controller)
+        // Returns a message for the user, or "" when they cancelled. "physBones" is the text of the PhysBone file, which goes along in the package, or null.
+        public static string Run(GameObject avatar, AnimatorController controller, string physBones = null)
         {
             if (EditorUtility.IsPersistent(avatar)) return "Pick the avatar in the scene, not a prefab from the Project window.";
             string source = AssetDatabase.GetAssetPath(controller);
@@ -130,6 +130,13 @@ namespace AvatarTools
                 entries.Add(new Entry { Guid = menuGuid, Path = menuPath, Asset = Encoding.UTF8.GetBytes(menu), Meta = TextMeta(menuGuid) });
             }
 
+            if (physBones != null)
+            {
+                // VRC Avatar Refab looks for a file with this name beside Toggles.json.
+                string physPath = folder + "/" + Unique("PhysBones.json", names), physGuid = Hash(physPath);
+                entries.Add(new Entry { Guid = physGuid, Path = physPath, Asset = Encoding.UTF8.GetBytes(physBones), Meta = TextMeta(physGuid) });
+            }
+
             string manifestPath = folder + "/" + Unique("Toggles.json", names);
             string manifestGuid = Hash(manifestPath);
             entries.Add(new Entry
@@ -143,7 +150,7 @@ namespace AvatarTools
             using (var stream = File.Create(target)) Write(stream, entries);
             AddHelper(avatar, materials);
 
-            string text = "Saved the animator " + controller.name + " with " + (entries.Count - 2) + " other files to\n" + target + "\n\n";
+            string text = "Saved the animator " + controller.name + " with " + (entries.Count - (physBones != null ? 3 : 2)) + " other files to\n" + target + "\n\n";
             if (materials.Count > 0)
                 text += "Its animations use " + materials.Count + " materials, so " + avatar.name + " now has a small invisible object called " + HelperName +
                         " that wears them. Leave it there and do step 3 now, also if you exported the avatar before. You can delete the object after that.\n\n";
@@ -153,7 +160,7 @@ namespace AvatarTools
                 text += "The package also has the cubemaps and matcaps of the avatar's shiny materials (" + shines.Count + "). The toolkit puts back any that are missing when you connect the toggles.\n\n";
             if (manifest.Kept.Count > 0)
                 text += "These materials use a special shader that Somnium's converter can't copy, so the package has the originals: " + string.Join(", ", manifest.Kept.Select(m => m.Name)) + ".\n\n";
-            text += "In your Somnium project, import the avatar with the Avatar Converter, open the saved package, then connect the two on the first page of VRC Avatar Refab.";
+            text += "In your Somnium project, import the avatar with the Avatar Converter, open the saved package, then open VRC Avatar Refab and use Quick setup.";
             if (skipped.Count > 0) text += "\n\nLeft out, because they are inside a model or are not normal files: " + string.Join(", ", skipped.Take(10)) + (skipped.Count > 10 ? " and " + (skipped.Count - 10) + " more" : "") + ".";
             return text;
         }

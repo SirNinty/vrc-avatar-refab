@@ -80,13 +80,18 @@ namespace SomniumAvatarToolkit
 
         internal static Transform FindHips(GameObject avatar)
         {
+            return FindBone(avatar, "Hips", HumanBodyBones.Hips);
+        }
+
+        internal static Transform FindBone(GameObject avatar, string human, HumanBodyBones bone)
+        {
             var animator = avatar.GetComponent<Animator>();
             if (animator == null || animator.avatar == null || !animator.avatar.isValid || !animator.avatar.isHuman) return null;
             // From the rig first, because Animator.GetBoneTransform doesn't answer for an avatar that is switched off.
-            string name = animator.avatar.humanDescription.human.Where(h => h.humanName == "Hips").Select(h => h.boneName).FirstOrDefault();
-            var hips = avatar.GetComponentsInChildren<Transform>(true).Where(t => t.name == name)
+            string name = animator.avatar.humanDescription.human.Where(h => h.humanName == human).Select(h => h.boneName).FirstOrDefault();
+            var found = avatar.GetComponentsInChildren<Transform>(true).Where(t => t.name == name)
                 .OrderByDescending(t => t.GetComponentsInChildren<Transform>(true).Length).FirstOrDefault();
-            return hips != null || !avatar.activeInHierarchy ? hips : animator.GetBoneTransform(HumanBodyBones.Hips);
+            return found != null || !avatar.activeInHierarchy ? found : animator.GetBoneTransform(bone);
         }
     }
 }

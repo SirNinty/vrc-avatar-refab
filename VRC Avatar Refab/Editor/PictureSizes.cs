@@ -176,6 +176,21 @@ namespace SomniumAvatarToolkit
             if (EditorWindow.HasOpenInstances<ToolkitWindow>()) EditorWindow.GetWindow<ToolkitWindow>().Repaint();
         }
 
+        // For Quick setup. Returns null when the pictures already fit.
+        internal ToolPage.Outcome Auto(GameObject avatar, AnimatorController controller, double most)
+        {
+            Read(avatar, controller);
+            if (worn <= most) return null;
+            double before = worn;
+            var smaller = Suggest(pictures.Where(p => !Enlarged(p)).ToList(), worn, most - Spare);
+            string list = string.Join("\n", smaller.OrderBy(p => p.Key.Materials).Select(p => Path.GetFileNameWithoutExtension(p.Key.Path) + " (" + p.Key.Materials + "): " + Short(p.Key.Now) + " > " + Short(p.Value)));
+            if (smaller.Count > 0) ResizeAll(smaller, avatar, controller);
+            string text = "Made " + smaller.Count + (smaller.Count == 1 ? " picture" : " pictures") + " smaller, from " + before.ToString("0") + " to " + worn.ToString("0") + " MB of texture memory.";
+            if (problem.Length > 0) list += "\n" + problem;
+            return worn <= most && problem.Length == 0 ? ToolPage.Outcome.Done(text, list)
+                : ToolPage.Outcome.Check(text + (worn > most ? " That is still over the limit of " + most + ". Making more of them smaller would show, so choose the rest yourself in step 9, under Picture sizes." : " Some kept their size."), list);
+        }
+
         // How much of the avatar each material covers.
         static Dictionary<Material, double> Areas(GameObject avatar)
         {

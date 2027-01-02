@@ -368,6 +368,40 @@ namespace SomniumAvatarToolkit
             Repaint();
         }
 
+        // For Quick setup. Combines only when it has to, and leaves the most special-looking materials out as long as it still fits.
+        internal Outcome Auto()
+        {
+            int before = Slots();
+            if (before <= MaxSlots) return Outcome.Skip("The avatar has " + before + " material slots, and Somnium allows " + MaxSlots + ".");
+            if (Problem() == LockedProblem) UnlockThem();
+            string problem = Problem();
+            if (problem != null) return Outcome.Stop("The avatar has " + before + " material slots, and Somnium allows " + MaxSlots + ". " + problem);
+            foreach (Sharpness mesh in sharpness) mesh.Big = false;
+            leftOut.Clear();
+            Run(false);
+            if (result.Contains("STOPPED:")) return Outcome.Stop("The materials could not be combined.", result);
+            if (expected < MaxSlots)
+            {
+                leftOut.AddRange(choices.Where(c => c.Weight >= 2).OrderByDescending(c => c.Weight).Take(MaxSlots - expected).Select(c => c.Material));
+                // One that is left out can take more than one slot with it.
+                while (leftOut.Count > 0)
+                {
+                    Run(false);
+                    if (expected <= MaxSlots) break;
+                    leftOut.RemoveAt(leftOut.Count - 1);
+                    if (leftOut.Count == 0) Run(false);
+                }
+            }
+            if (result.Contains("STOPPED:")) return Outcome.Stop("The materials could not be combined.", result);
+            string changed = string.Join("\n", choices.Where(c => c.Material != null && c.Weight >= 2 && !leftOut.Contains(c.Material)).Select(c => "- " + c.Material.name + ": " + c.Change));
+            Run(true);
+            if (result.Contains("STOPPED:")) return Outcome.Stop("The materials could not be combined.", result);
+            int after = Slots();
+            string text = "Brought " + before + " material slots down to " + after + ".";
+            if (after > MaxSlots) return Outcome.Check(text + " Somnium allows " + MaxSlots + ", so cut another mesh, or merge more parts in step 3.", result);
+            return changed.Length > 0 ? Outcome.Check(text + " These can look a little different, so compare them with the original:\n" + changed, result) : Outcome.Done(text, result);
+        }
+
         List<SkinnedMeshRenderer> MergedRenderers()
         {
             return avatar.GetComponentsInChildren<SkinnedMeshRenderer>(true).Where(r => r.name.EndsWith("_Merged") && r.sharedMesh != null).ToList();

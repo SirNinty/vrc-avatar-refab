@@ -268,6 +268,39 @@ namespace SomniumAvatarToolkit
             }
         }
 
+        // ---- For Quick setup ----
+
+        internal Outcome AutoPictures()
+        {
+            double most;
+            if (!TryLimit(checks.First(c => c.Name == "Texture memory (MB)"), out most)) return Outcome.Skip("There is no limit for texture memory in step 9.");
+            return pictures.Auto(avatar, controller, most) ?? Outcome.Skip("The pictures fit in the texture memory.");
+        }
+
+        internal Outcome AutoBoxes()
+        {
+            return boxes.Auto(avatar, controller);
+        }
+
+        internal Outcome AutoCompare(GameObject from)
+        {
+            original = from;
+            var before = original != null ? ToolkitWindow.FindController(original) : null;
+            if (controller == null || before == null || before == controller) return Outcome.Skip("Nothing was merged, so there is nothing to compare.");
+            Compare(before);
+            return match.Failed ? Outcome.Check("The toggles could not be compared with the ones before the merge.", compared)
+                : match.Skip ? Outcome.Done("Every toggle that was compared looks the same as before the merge.", compared) : Outcome.Check(match.Text, compared);
+        }
+
+        internal Outcome AutoCheck()
+        {
+            Run();
+            var verdict = Upload();
+            string over = string.Join("\n", checks.Where(c => Result(c) == "OVER").Select(c => "- " + c.Name + ": " + Format(c.Value) + " of " + c.Limit)
+                .Concat(findings.Select(f => "- " + f.Text)));
+            return verdict.Skip ? Outcome.Done("Within every limit that step 9 knows.", Report()) : Outcome.Check(verdict.Text + "\n" + over, Report());
+        }
+
         void ResetLimits()
         {
             if (!EditorUtility.DisplayDialog("Reset limits", "Put every limit back to the built-in numbers? Limits you typed in will be lost.", "Reset", "Cancel"))

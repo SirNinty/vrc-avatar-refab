@@ -36,14 +36,16 @@ namespace SomniumAvatarToolkit
             new Step("Trim leftovers", typeof(BonePage)),
             new Step("Build the menu", typeof(MenuPage)),
             new Step("Lock materials", typeof(LockPage)),
-            new Step("Final check", typeof(ValidatePage))
+            new Step("Final check", typeof(ValidatePage)),
+            new Step("Quick setup", typeof(QuickPage)) // at the end, so the others keep their numbers. It is drawn first.
         };
         const int MenuStep = 7;
+        internal const int QuickStep = 10;
 
         [SerializeField] GameObject avatar;
         [SerializeField] AnimatorController controller;
         [SerializeField] ToolPage[] pages = new ToolPage[0];
-        [SerializeField] int step;
+        [SerializeField] int step = QuickStep;
         [SerializeField] string buildTools = "";
         [SerializeField] string undone = ""; // the export that has to be connected again
         int openStep = -1;
@@ -73,6 +75,7 @@ namespace SomniumAvatarToolkit
         void OnProjectChange()
         {
             CheckImport();
+            if (!Application.isPlaying && step < pages.Length && pages[step] != null) Page(step).OnProjectChanged();
             Repaint();
         }
 
@@ -133,7 +136,15 @@ namespace SomniumAvatarToolkit
 
         static string Title(int index)
         {
-            return (index == 0 ? "" : index + ". ") + Steps[index].Name;
+            return (index == 0 || index == QuickStep ? "" : index + ". ") + Steps[index].Name;
+        }
+
+        // A step that is up to date with the avatar, for Quick setup.
+        internal T Ready<T>() where T : ToolPage
+        {
+            var page = (T)Page(Array.FindIndex(Steps, s => s.Page == typeof(T)));
+            page.Refresh(true);
+            return page;
         }
 
         ToolPage Page(int index)
@@ -194,7 +205,7 @@ namespace SomniumAvatarToolkit
                     ToolPage.Box("The toggles package was imported again, which put the VRChat animations back. Colors can turn pink and some toggles may stop working until you connect them again. The avatar keeps its menu and later steps.", MessageType.Warning);
                     if (GUILayout.Button("Connect again", GUILayout.Width(100), GUILayout.Height(38))) EditorApplication.delayCall += PutBack;
                 }
-            if (buildTools.Length > 0 && step != 0)
+            if (buildTools.Length > 0 && step != 0 && step != QuickStep)
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     ToolPage.Box(buildTools, MessageType.Warning);
@@ -205,16 +216,21 @@ namespace SomniumAvatarToolkit
 
         void DrawSteps(int current)
         {
-            for (int i = 0; i < Steps.Length; i++)
-                using (new EditorGUI.DisabledScope(Application.isPlaying && i != MenuStep))
-                {
-                    var style = new GUIStyle(GUI.skin.button) { alignment = TextAnchor.MiddleLeft, fontStyle = i == current ? FontStyle.Bold : FontStyle.Normal };
-                    bool picked = GUILayout.Toggle(i == current, Title(i), style, GUILayout.Height(28));
-                    if (!picked || i == current) continue;
-                    GoTo(i);
-                }
+            DrawStep(QuickStep, current, 40);
+            EditorGUILayout.LabelField("Or step by step:", EditorStyles.miniLabel, GUILayout.Width(SidebarWidth - 8));
+            for (int i = 0; i < QuickStep; i++) DrawStep(i, current, 28);
             if (Application.isPlaying) ToolPage.Box("Leave Play mode for the other steps.", MessageType.None);
             EditorGUILayout.LabelField("Version " + Edition.Version + (Edition.Debug ? " (debug)" : ""), EditorStyles.centeredGreyMiniLabel, GUILayout.Width(SidebarWidth - 8));
+        }
+
+        void DrawStep(int i, int current, float height)
+        {
+            using (new EditorGUI.DisabledScope(Application.isPlaying && i != MenuStep))
+            {
+                var style = new GUIStyle(GUI.skin.button) { alignment = TextAnchor.MiddleLeft, fontStyle = i == current ? FontStyle.Bold : FontStyle.Normal };
+                bool picked = GUILayout.Toggle(i == current, Title(i), style, GUILayout.Height(height));
+                if (picked && i != current) GoTo(i);
+            }
         }
 
         // An avatar with a menu from step 7 runs a copy of its animator, so go back to the one that copy came from.

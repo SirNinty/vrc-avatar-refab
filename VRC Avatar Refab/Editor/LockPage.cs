@@ -148,6 +148,14 @@ namespace SomniumAvatarToolkit
             Repaint();
         }
 
+        // For Quick setup.
+        internal Outcome Auto()
+        {
+            if (Find().Count == 0) return Outcome.Skip("No Poiyomi materials, and only those need locking.");
+            Lock();
+            return verdict.Skip ? Outcome.Done("Every Poiyomi material is locked.", result) : Outcome.Check(verdict.Text, result);
+        }
+
         string Report(string title, Dictionary<Material, bool> materials)
         {
             var open = materials.Where(m => !IsLocked(m.Key)).OrderBy(m => m.Key.name).ToList();

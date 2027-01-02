@@ -58,8 +58,8 @@ namespace AvatarTools
         [SerializeField] AnimatorController controller;
         [SerializeField] GameObject saved; // the avatar whose toggles were exported
         [SerializeField] string result = "";
-        [SerializeField] bool skipCopy;
-        const string Version = "1.0.0";
+        [SerializeField] bool skipCopy, separate;
+        const string Version = "1.1.0";
         const string SomniumExport = "Tools/Somnium/Export Avatar";
         List<VRChatPartsCheck.Note> parts; // null means not checked yet
         Vector2 scroll;
@@ -88,16 +88,11 @@ namespace AvatarTools
             var unfinished = parts == null ? null : parts.FirstOrDefault(p => p.Menu != null);
             if (unfinished != null) DrawCopyFirst(unfinished);
             bool wait = unfinished != null && !skipCopy;
-            EditorGUILayout.LabelField("Do these in order, so that everything belongs together.", EditorStyles.boldLabel);
             using (new EditorGUI.DisabledScope(avatar == null || controller == null || wait))
-                if (GUILayout.Button("1. Export the toggles..." + (early ? "" : controller != null ? "  (done)" : "  (none)"), GUILayout.Height(28))) EditorApplication.delayCall += RunAnimator;
-            using (new EditorGUI.DisabledScope(avatar == null || wait))
-                if (GUILayout.Button("2. Export the PhysBones...", GUILayout.Height(28))) EditorApplication.delayCall += Run;
-            using (new EditorGUI.DisabledScope(avatar == null || early || wait))
-                if (GUILayout.Button("3. Export the avatar with Somnium's exporter...", GUILayout.Height(28))) EditorApplication.delayCall += ExportAvatar;
-            if (avatar != null && early && !wait)
-                EditorGUILayout.HelpBox("Step 1 has to come before step 3. It adds the materials your toggles switch to, and an avatar exported without them can't change those colors in Somnium. " +
-                    "If you exported the avatar earlier, export it again after step 1.", MessageType.Warning);
+                if (GUILayout.Button("Export everything...", GUILayout.Height(38))) EditorApplication.delayCall += RunAll;
+            EditorGUILayout.LabelField("Saves the toggles and PhysBones in one package, then opens Somnium's own exporter for the avatar itself.", EditorStyles.wordWrappedMiniLabel);
+            separate = EditorGUILayout.Foldout(separate, "Or export them one by one", true);
+            if (separate) DrawSeparate(early, wait);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             if (result.Length > 0) EditorGUILayout.HelpBox(result, MessageType.None);
             if (parts != null && parts.Count > 0)
@@ -109,10 +104,59 @@ namespace AvatarTools
                         EditorGUIUtility.systemCopyBuffer = "VRCHAT PARTS: " + avatar.name + "\n\n" + string.Join("\n\n", parts.Select(p => p.Title + "\n" + p.Text));
                 }
                 foreach (var part in parts) DrawPart(part);
-                EditorGUILayout.LabelField("Nothing has to be removed here, so your VRChat avatar stays as it is. VRC Avatar Refab has buttons to remove these parts from the Somnium copy.", EditorStyles.wordWrappedMiniLabel);
+                EditorGUILayout.LabelField("Nothing has to be removed here, so your VRChat avatar stays as it is. VRC Avatar Refab removes these parts from the Somnium copy.", EditorStyles.wordWrappedMiniLabel);
             }
             EditorGUILayout.EndScrollView();
             EditorGUILayout.LabelField("Version " + Version, EditorStyles.centeredGreyMiniLabel);
+        }
+
+        void DrawSeparate(bool early, bool wait)
+        {
+            EditorGUILayout.LabelField("Do these in order, so that everything belongs together.", EditorStyles.boldLabel);
+            using (new EditorGUI.DisabledScope(avatar == null || controller == null || wait))
+                if (GUILayout.Button("1. Export the toggles..." + (early ? "" : controller != null ? "  (done)" : "  (none)"), GUILayout.Height(28))) EditorApplication.delayCall += RunAnimator;
+            using (new EditorGUI.DisabledScope(avatar == null || wait))
+                if (GUILayout.Button("2. Export the PhysBones...", GUILayout.Height(28))) EditorApplication.delayCall += Run;
+            using (new EditorGUI.DisabledScope(avatar == null || early || wait))
+                if (GUILayout.Button("3. Export the avatar with Somnium's exporter...", GUILayout.Height(28))) EditorApplication.delayCall += ExportAvatar;
+            if (avatar != null && early && !wait)
+                EditorGUILayout.HelpBox("Step 1 has to come before step 3. It adds the materials your toggles switch to, and an avatar exported without them can't change those colors in Somnium. " +
+                    "If you exported the avatar earlier, export it again after step 1.", MessageType.Warning);
+        }
+
+        void RunAll()
+        {
+            if (avatar == null || controller == null) return;
+            int outside;
+            string text;
+            bool missing;
+            Export data;
+            try
+            {
+                data = Collect(out outside);
+                // Without VRChat's SDK they can't be read, and that is not the same as having none.
+                missing = data.Bones.Count + outside == 0 && MissingScripts();
+                // Also when there are none, so Quick setup knows that and doesn't ask for a file.
+                text = AnimatorExport.Run(avatar, controller, missing ? null : JsonUtility.ToJson(data, true));
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+                result = "Nothing was exported. " + e.Message;
+                Repaint();
+                return;
+            }
+            if (text.Length == 0) return; // cancelled
+            if (!text.StartsWith("Saved", StringComparison.Ordinal))
+            {
+                result = text;
+                Repaint();
+                return;
+            }
+            saved = avatar;
+            ExportAvatar();
+            result = result + "\n\n" + text + "\n\nPhysBones in the package: " + data.Bones.Count + (missing ? ". This avatar has missing scripts, so VRChat's SDK is probably not in this project. Export from the avatar's VRChat project to bring its physics." : outside > 0 ? ". Left out " + outside + ", because their bones are outside the avatar." : ".");
+            Repaint();
         }
 
         // Everything has to be exported from the same finished copy, so this comes before the numbered buttons.
@@ -120,9 +164,9 @@ namespace AvatarTools
         {
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                EditorGUILayout.LabelField("Before step 1: make a finished copy", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("First: make a finished copy", EditorStyles.boldLabel);
                 EditorGUILayout.LabelField("This avatar uses " + part.Title + ", which adds toggles and clothes only during a VRChat upload. The copy has them built in, and your avatar stays as it is. " +
-                    "Then do all three steps with the copy. If you exported anything from this avatar before, export it again from the copy.", EditorStyles.wordWrappedLabel);
+                    "Then export that copy. If you exported anything from this avatar before, export it again from the copy.", EditorStyles.wordWrappedLabel);
                 if (GUILayout.Button("Make a finished copy", GUILayout.Height(28))) EditorApplication.delayCall += () => MakeCopy(part.Menu);
                 skipCopy = EditorGUILayout.ToggleLeft("Export this avatar without them anyway", skipCopy);
             }
@@ -169,7 +213,7 @@ namespace AvatarTools
             if (copy != null)
             {
                 SetAvatar(copy);
-                result = "Made " + copy.name + " and picked it above. Check it in the scene, then do steps 1, 2 and 3 with it.";
+                result = "Made " + copy.name + " and picked it above. Check it in the scene, then press Export everything.";
             }
             else result = ran ? "If a copy appeared in the Hierarchy, pick it at the top of this window." : "Could not run " + name + ". Your version may have it under another name, so look for it in the Tools menu.";
             Repaint();
@@ -202,23 +246,14 @@ namespace AvatarTools
             Repaint();
         }
 
-        void Run()
+        // Reads every PhysBone and collider on the avatar.
+        Export Collect(out int outside)
         {
-            if (avatar == null) return;
             var data = new Export { Avatar = avatar.name };
             var all = avatar.GetComponentsInChildren<MonoBehaviour>(true).Where(m => m != null).ToList();
             var shapes = all.Where(m => IsType(m, "VRCPhysBoneColliderBase")).ToList();
             var bones = all.Where(m => IsType(m, "VRCPhysBoneBase")).ToList();
-            if (bones.Count == 0)
-            {
-                bool missing = avatar.GetComponentsInChildren<Transform>(true).Any(t => GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(t.gameObject) > 0);
-                result = "No PhysBones were found on " + avatar.name + "." +
-                         (missing ? " It has missing scripts, so VRChat's SDK is probably not in this project. Run this in the avatar's VRChat project." : "");
-                Repaint();
-                return;
-            }
-
-            int outside = 0;
+            outside = 0;
             foreach (var shape in shapes)
             {
                 var from = new SerializedObject(shape);
@@ -247,6 +282,27 @@ namespace AvatarTools
                     RadiusCurve = from.FindProperty("radiusCurve").animationCurveValue, AngleCurve = from.FindProperty("maxAngleXCurve").animationCurveValue,
                     Collision = from.FindProperty("allowCollision").intValue != 0, Animated = from.FindProperty("isAnimated").boolValue
                 });
+            }
+
+            return data;
+        }
+
+        bool MissingScripts()
+        {
+            return avatar.GetComponentsInChildren<Transform>(true).Any(t => GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(t.gameObject) > 0);
+        }
+
+        void Run()
+        {
+            if (avatar == null) return;
+            int outside;
+            var data = Collect(out outside);
+            if (data.Bones.Count + outside == 0)
+            {
+                result = "No PhysBones were found on " + avatar.name + "." +
+                         (MissingScripts() ? " It has missing scripts, so VRChat's SDK is probably not in this project. Run this in the avatar's VRChat project." : "");
+                Repaint();
+                return;
             }
 
             string path = EditorUtility.SaveFilePanel("Save the PhysBone settings", "", avatar.name + " PhysBones", "json");

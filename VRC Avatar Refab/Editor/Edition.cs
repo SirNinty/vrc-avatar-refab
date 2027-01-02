@@ -4,7 +4,7 @@ namespace SomniumAvatarToolkit
 {
     internal static class Edition
     {
-        internal const string Version = "1.0.0";
+        internal const string Version = "1.1.0";
         internal static readonly bool Debug = false;
     }
 }

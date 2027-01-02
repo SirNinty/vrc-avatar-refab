@@ -243,6 +243,15 @@ namespace SomniumAvatarToolkit
 
             Undo.IncrementCurrentGroup();
             Undo.SetCurrentGroupName("Remove VRChat parts");
+            int removed = Remove(broken, scripts);
+            EditorSceneManager.MarkSceneDirty(avatar.scene);
+            Check();
+            result = "Removed " + removed + (removed == 1 ? " script" : " scripts") + ". Save the scene to keep this.";
+            Repaint();
+        }
+
+        static int Remove(List<GameObject> broken, List<Component> scripts)
+        {
             int removed = RemoveMissing(broken);
             // Twice, because Unity refuses to remove a script while another one on the object still needs it.
             for (int pass = 0; pass < 2; pass++)
@@ -252,10 +261,18 @@ namespace SomniumAvatarToolkit
                     Undo.DestroyObjectImmediate(script);
                     if (script == null) removed++;
                 }
+            return removed;
+        }
+
+        // For Quick setup, which works on a copy: takes off every VRChat part and missing script.
+        internal Outcome Auto()
+        {
+            var parts = BuildToolCheck.Find(avatar);
+            if (parts.Count == 0) return Outcome.Skip("No parts that only work in VRChat.");
+            int removed = Remove(parts.Where(p => p.Script == null && p.Object != null).Select(p => p.Object).Distinct().ToList(), parts.Where(p => p.Script != null).Select(p => p.Script).ToList());
             EditorSceneManager.MarkSceneDirty(avatar.scene);
-            Check();
-            result = "Removed " + removed + (removed == 1 ? " script" : " scripts") + ". Save the scene to keep this.";
-            Repaint();
+            int left = Window.CheckParts().Count;
+            return left > 0 ? Outcome.Check("Removed " + removed + " VRChat scripts, and " + left + " could not be removed.") : Outcome.Done("Removed " + removed + (removed == 1 ? " script that does" : " scripts that do") + " nothing in Somnium.");
         }
 
         static bool Needs(Component component, Component other)

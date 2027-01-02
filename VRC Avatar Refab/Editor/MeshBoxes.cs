@@ -115,6 +115,18 @@ namespace SomniumAvatarToolkit
             UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
         }
 
+        // For Quick setup.
+        internal ToolPage.Outcome Auto(GameObject avatar, AnimatorController controller)
+        {
+            int endless = EndlessClips(avatar, controller).Count;
+            string shortened = endless > 0 ? Shorten(avatar, controller) : "";
+            int left = EndlessClips(avatar, controller).Count;
+            Run(avatar, controller, true);
+            string detail = (shortened + "\n" + result).Trim(), text = endless > 0 ? "Shortened " + (endless - left) + (endless - left == 1 ? " endless animation. " : " endless animations. ") : "";
+            if (left > 0) return ToolPage.Outcome.Check(text + left + " endless animations are left, and Somnium's check can freeze on those.", detail);
+            return verdict == null || !verdict.Skip ? ToolPage.Outcome.Check(text + (verdict != null ? verdict.Text : "The mesh boxes could not be measured."), detail) : ToolPage.Outcome.Done(text + "The mesh boxes fit.", detail);
+        }
+
         const float Endless = 600; // seconds
         const float Short = 10;
 

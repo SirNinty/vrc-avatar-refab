@@ -84,6 +84,18 @@ namespace SomniumAvatarToolkit
         [SerializeField] string result = "";
         Vector2 scroll;
 
+        protected override void OnTargetChanged()
+        {
+            OnOpened();
+        }
+
+        // "Export everything" puts the file in the toggles package, so it can be in the project already.
+        protected override void OnOpened()
+        {
+            bool none;
+            if (avatar != null && (file.Length == 0 || !File.Exists(file))) file = QuickPlan.FindPhysics(avatar, null, out none);
+        }
+
         protected override void Draw()
         {
             var systems = Systems();
@@ -160,6 +172,27 @@ namespace SomniumAvatarToolkit
                 GUILayout.Label(note, EditorStyles.wordWrappedMiniLabel);
             }
             return value;
+        }
+
+        // For Quick setup, which has removed the missing scripts already.
+        internal static string[] SystemNames { get { return Systems().Select(s => s.Name).ToArray(); } }
+
+        internal Outcome Auto(string from, int with, bool hands)
+        {
+            file = from;
+            system = with;
+            handsTouch = hands;
+            removeMissing = false;
+            string problem = Problem() ?? (File.Exists(file) ? null : "The PhysBone file is gone: " + file);
+            if (problem != null) return Outcome.Stop(problem);
+            bool wrong;
+            string other = OtherAvatar(out wrong);
+            if (wrong) return Outcome.Stop(other.Replace("Press Choose... and pick the file of this avatar.", "Start over and choose the file of this avatar."));
+            var chosen = Systems()[system];
+            Run(chosen);
+            if (!result.StartsWith("ADD PHYSICS", StringComparison.Ordinal)) return Outcome.Stop("The physics could not be added. " + result.Split('\n')[0], result);
+            string look = Outcome.ToCheck(result);
+            return look.Length > 0 ? Outcome.Check("Added " + chosen.Name + " physics. Watch these in Play mode:\n" + look, result) : Outcome.Done("Added " + chosen.Name + " physics.", result);
         }
 
         static List<PhysicsSystem> Systems()

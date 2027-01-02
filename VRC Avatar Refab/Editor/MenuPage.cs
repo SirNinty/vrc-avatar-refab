@@ -471,6 +471,34 @@ namespace SomniumAvatarToolkit
             Repaint();
         }
 
+        // For Quick setup: takes the suggested menu, and sets it up.
+        internal Outcome Auto(bool colors, bool gestures)
+        {
+            if (items.Count == 0) return Outcome.Skip("The animator has no toggles, so there is no menu to make.");
+            SerializedObject data;
+            SerializedProperty config;
+            if (!FindConfig(out data, out config)) return Outcome.Stop("Somnium's avatar component is missing. Select the avatar, add Avatar SDK Config with Add Component in the Inspector, then try again.");
+            keepColors = colors;
+            foreach (var item in items.Where(i => i.Kind == Kind.Gesture)) item.Ticked = gestures;
+            SuggestMenu();
+            UsePlan();
+            // Combining can leave an item with more buttons than planned.
+            var extra = new List<string>();
+            while (Over() > 0)
+            {
+                var last = items.Last(i => i.Ticked && Counts(i));
+                last.Ticked = false;
+                extra.Add(last.Label);
+            }
+            string left = planned.Trim() + (extra.Count > 0 ? "\nAlso left out, because there is no room: " + string.Join(", ", extra) + "." : "");
+            string problem = Problem(items.Count(i => i.Ticked && i.Kind != Kind.Gap));
+            if (problem != null) return Outcome.Stop(problem);
+            Run();
+            if (!result.StartsWith("SOMNIUM MENU BUILDER", StringComparison.Ordinal)) return Outcome.Stop("The menu could not be made. " + result);
+            string text = "Made a menu with " + Used() + " of " + MaxShown + " buttons" + (vrcFiles == 0 ? ". No VRChat menu was found, so check the names and the starting look" : "") + ".";
+            return left.Trim().Length > 0 || vrcFiles == 0 ? Outcome.Check(text + (left.Trim().Length > 0 ? " Change it in step 7 if you miss something.\n" + left.Trim() : ""), result) : Outcome.Done(text, result);
+        }
+
         // Every choice needs a mesh that is no longer there.
         bool AllGone(Item item)
         {
@@ -1156,6 +1184,24 @@ namespace SomniumAvatarToolkit
         {
             var saved = ReadSettings(target);
             return saved == null || saved.Written.Count == 0 ? null : new HashSet<string>(saved.Items.Where(i => i.Ticked).SelectMany(i => i.Parts).Concat(saved.Written));
+        }
+
+        // A copy of an avatar that has a menu already: takes that menu off the copy, so a new one can be made.
+        internal static void Forget(GameObject original, GameObject copy)
+        {
+            var saved = ReadSettings(original);
+            if (saved == null || saved.Written.Count == 0) return;
+            var main = ToolkitWindow.FindMainAnimator(copy);
+            var list = main == null ? null : main.serializedObject.FindProperty("AnimationsConfig.Parameters");
+            if (list == null) return;
+            for (int i = list.arraySize - 1; i >= 0; i--)
+                if (saved.Written.Contains(list.GetArrayElementAtIndex(i).FindPropertyRelative("Name").stringValue)) list.DeleteArrayElementAtIndex(i);
+            main.serializedObject.ApplyModifiedProperties();
+        }
+
+        internal static bool HasSettings(string avatarName)
+        {
+            return File.Exists(OutputParent + "/" + FileName(avatarName) + ".json");
         }
 
         // Every parameter that a layer listens to.

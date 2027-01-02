@@ -161,6 +161,25 @@ namespace SomniumAvatarToolkit
             Repaint();
         }
 
+        // For Quick setup.
+        internal Outcome AutoBones()
+        {
+            Run(false);
+            if (bones.Failed) return Outcome.Stop("The bones could not be counted.", result);
+            if (bones.Skip) return Outcome.Skip(bones.Text.Replace("OK to skip: ", ""));
+            Run(true);
+            return bones.Failed ? Outcome.Stop("The bones could not be trimmed.", result) : bones.Skip ? Outcome.Done(bones.Text.Replace("Done: ", ""), result) : Outcome.Check(bones.Text, result);
+        }
+
+        internal Outcome AutoDefaults()
+        {
+            int on, off;
+            if (!MeshBoxes.Controllers(avatar, controller).Any(c => WriteDefaults.Mixed(c, out on, out off))) return Outcome.Skip("Write Defaults aren't mixed.");
+            FixDefaults(true);
+            return defaults.Failed ? Outcome.Stop("Write Defaults could not be fixed.", result)
+                : Outcome.Check(defaults.Skip ? "The animator mixed two kinds of states (Write Defaults on and off), which can leave toggles stuck. They all have it on now, so try your toggles in Play mode." : defaults.Text, result);
+        }
+
         static Verdict BoneVerdict(int before, int after, bool applied)
         {
             string of = " of " + BoneLimit + " bones";

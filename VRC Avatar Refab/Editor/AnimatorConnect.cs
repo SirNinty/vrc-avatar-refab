@@ -92,6 +92,20 @@ namespace SomniumAvatarToolkit
             return Find().Where(p => string.IsNullOrEmpty(Read(p).Source)).ToList();
         }
 
+        // The name of the avatar that an export was made from.
+        internal static string AvatarOf(string path)
+        {
+            var data = Read(path);
+            return data != null && data.Avatar != null ? data.Avatar : "";
+        }
+
+        // The animator in an export, before it is connected.
+        internal static AnimatorController AnimatorOf(string path)
+        {
+            var data = Read(path);
+            return data == null ? null : AssetDatabase.LoadAssetAtPath<AnimatorController>(AssetDatabase.GUIDToAssetPath(data.Controller));
+        }
+
         static Manifest Read(string path)
         {
             try

@@ -14,6 +14,8 @@ namespace SomniumAvatarToolkit
         public bool Fixed; // a face, a body or an already merged mesh, which is best left alone
         public int Group; // 0 is "Don't merge", the rest is the place in MergePage.Groups
         public string Why = "";
+        public bool Loose; // can't be merged, for example because its shader can't hide it
+        public int Tiles = 1; // how many of a merged mesh's 16 tiles it needs
     }
 
     public static class MergeIdeas
@@ -83,6 +85,57 @@ namespace SomniumAvatarToolkit
                 group.First().Group = 0;
                 group.First().Why = "";
             }
+        }
+
+        // Makes the suggestion ready to use without anyone looking at it: nothing that can't be merged, no group that is too full,
+        // and enough merging to save this many meshes, if there are enough parts for that.
+        public static void Fit(List<MergeIdea> parts, int save)
+        {
+            foreach (var part in parts.Where(p => p.Loose || p.Fixed || p.Tiles > Most)) part.Group = 0;
+            var free = parts.Where(p => !p.Loose && !p.Fixed && p.Tiles <= Most).ToList();
+            Func<int, int> used = g => free.Where(p => p.Group == g).Sum(p => p.Tiles);
+            Func<MergeIdea, MergeIdea, int> shared = (a, b) => a.Materials.Intersect(b.Materials).Count(m => m.Length > 0);
+            // The group with the most in common, then one without a meaning of its own (7, 8 and 9), and a started one before an empty one.
+            Func<MergeIdea, int, int> place = (part, not) => new[] { 7, 8, 9, 1, 2, 3, 4, 5, 6 }.Where(g => g != not && used(g) + part.Tiles <= Most)
+                .OrderByDescending(g => free.Where(p => p.Group == g).Sum(p => shared(p, part))).ThenBy(g => g > 6 ? 0 : 1).ThenBy(g => free.Any(p => p.Group == g) ? 0 : 1).FirstOrDefault();
+
+            for (int group = 1; group <= 9; group++)
+                while (used(group) > Most)
+                {
+                    // The one that fits in least goes.
+                    var extra = free.Where(p => p.Group == group).OrderBy(p => free.Where(o => o != p && o.Group == group).Sum(o => shared(o, p))).First();
+                    extra.Group = place(extra, group);
+                }
+            Single(free);
+
+            Func<int> saved = () => free.Where(p => p.Group > 0).GroupBy(p => p.Group).Sum(g => g.Count() - 1);
+            foreach (var part in free.Where(p => p.Group == 0).OrderByDescending(p => free.Where(o => o.Group > 0).Select(o => shared(o, p)).DefaultIfEmpty(0).Max()).ToList())
+            {
+                if (saved() >= save) break;
+                part.Group = place(part, 0);
+            }
+            // One that ended up alone joins the others.
+            foreach (var alone in free.Where(p => p.Group > 0).GroupBy(p => p.Group).Where(g => g.Count() == 1).Select(g => g.First()).ToList())
+            {
+                if (saved() >= save) break;
+                int other = Enumerable.Range(1, 9).Where(g => g != alone.Group && used(g) > 0 && used(g) + alone.Tiles <= Most)
+                    .OrderByDescending(g => free.Where(p => p.Group == g).Sum(p => shared(p, alone))).FirstOrDefault();
+                if (other > 0) alone.Group = other;
+            }
+            Single(free);
+
+            // Still too many meshes, so small groups go together.
+            while (saved() < save)
+            {
+                var groups = free.Where(p => p.Group > 0).Select(p => p.Group).Distinct().OrderBy(used).ToList();
+                if (groups.Count < 2 || used(groups[0]) + used(groups[1]) > Most) break;
+                foreach (var part in free.Where(p => p.Group == groups[0]).ToList()) part.Group = groups[1];
+            }
+        }
+
+        static void Single(List<MergeIdea> parts)
+        {
+            foreach (var alone in parts.Where(p => p.Group > 0).GroupBy(p => p.Group).Where(g => g.Count() == 1).Select(g => g.First()).ToList()) alone.Group = 0;
         }
 
         static bool HasRoom(List<MergeIdea> parts, int group)

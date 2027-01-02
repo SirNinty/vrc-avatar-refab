@@ -355,6 +355,79 @@ namespace SomniumAvatarToolkit
             }
         }
 
+        // For Quick setup. Uses the suggested groups, and merges more when those are not enough.
+        internal Outcome Auto()
+        {
+            var need = NeedVerdict();
+            if (need.Skip) return Outcome.Skip(need.Text.Replace("OK to skip: the", "The"));
+            if (controller == null) return Outcome.Stop("This avatar is over Somnium's limits, and merging needs an animator with its toggles. Pick one at the top of the window.");
+            channelChoice = 0;
+            SuggestEnough();
+            var locked = LockedMaterials();
+            if (locked.Count > 0)
+            {
+                AnimatorConnect.Unlock(locked.ToArray());
+                AssetDatabase.SaveAssets();
+            }
+            FreeChannel();
+            string problem = FindProblem();
+            if (problem != null) return Outcome.Stop(problem);
+            int before = Skinned();
+            Run();
+            if (report.StartsWith("Stopped", StringComparison.Ordinal)) return Outcome.Stop("The parts could not be merged.", report);
+            int after = Skinned(), meshes = avatar.GetComponentsInChildren<Renderer>(true).Count(r => r is SkinnedMeshRenderer || r is MeshRenderer);
+            string text = "Merged " + before + " skinned meshes into " + after + ".", look = Outcome.ToCheck(report);
+            if (after > MaxSkinned || meshes > MaxMeshes)
+                return Outcome.Check(text + " That is still over Somnium's limit of " + MaxSkinned + " skinned meshes and " + MaxMeshes + " meshes in all, so cut some that you don't need.", report);
+            return look.Length > 0 ? Outcome.Check(text + " Have a look at these:\n" + look, report) : Outcome.Done(text, report);
+        }
+
+        int Skinned()
+        {
+            return avatar.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
+        }
+
+        void SuggestEnough()
+        {
+            Scan();
+            var clips = ReadClips(controller);
+            var cantHide = new HashSet<Material>(parts.SelectMany(p => p.Renderer.sharedMaterials).Concat(swapMaterials)
+                .Where(m => m != null && m.shader != null && !m.shader.name.StartsWith("Hidden/Locked/") && !Shaders.CanHideTiles(m)));
+            var ideas = parts.Select(p =>
+            {
+                string path = AnimationUtility.CalculateTransformPath(p.Renderer.transform, avatar.transform);
+                var mesh = p.Renderer.sharedMesh;
+                return new MergeIdea
+                {
+                    Name = p.Renderer.name, Group = p.Group, Why = p.Why,
+                    Materials = p.Renderer.sharedMaterials.Where(m => m != null).Select(m => m.name + "|" + m.GetInstanceID()).ToArray(),
+                    Fixed = p.Renderer.name.EndsWith("_Merged") || mesh.blendShapeCount > 40,
+                    // Without tiles a part can't be hidden, and it would always show.
+                    Loose = p.Renderer.sharedMaterials.Any(m => m != null && cantHide.Contains(m)) ||
+                            clips.SelectMany(c => c.Objects).Any(o => o.Binding.path == path && o.Keys.Any(k => k.value is Material && cantHide.Contains((Material)k.value))) ||
+                            Enumerable.Range(0, mesh.subMeshCount).Any(i => mesh.GetTopology(i) != MeshTopology.Triangles),
+                    Tiles = 1 + clips.SelectMany(c => c.Floats).Where(f => f.Binding.path == path).Select(f => TileLogic.OldTile(f.Binding.propertyName)).Where(t => t >= 0).Distinct().Count()
+                };
+            }).ToList();
+            int all = avatar.GetComponentsInChildren<Renderer>(true).Count(r => r is SkinnedMeshRenderer || r is MeshRenderer);
+            int slots = avatar.GetComponentsInChildren<Renderer>(true).Where(r => r is SkinnedMeshRenderer || r is MeshRenderer).Sum(r => r.sharedMaterials.Length);
+            // Step 4 can only lower the slots of merged meshes, so too many slots ask for more merging too.
+            MergeIdeas.Fit(ideas, Mathf.Max(Skinned() - MaxSkinned, all - MaxMeshes, slots - MaxSlots));
+            for (int i = 0; i < parts.Count; i++) parts[i].Group = ideas[i].Group;
+        }
+
+        // The tiles need a UV channel that no part uses. When there is none, the few parts that use the emptiest one stay out.
+        void FreeChannel()
+        {
+            var groups = ActiveGroups();
+            if (groups.Count == 0 || PickChannel(groups) >= 0) return;
+            var active = groups.SelectMany(g => g).ToList();
+            var users = Enumerable.Range(1, 3).Select(c => active.Where(p => p.Renderer.sharedMesh.HasVertexAttribute(VertexAttribute.TexCoord0 + c)).ToList()).OrderBy(u => u.Count).First();
+            if (users.Count * 4 > active.Count) return;
+            foreach (Part part in users) part.Group = 0;
+            foreach (var alone in ActiveGroups().Where(g => g.Count == 1)) alone[0].Group = 0;
+        }
+
         string Merge(GameObject copy)
         {
             var log = new StringBuilder();
