@@ -49,8 +49,25 @@ namespace SomniumAvatarToolkit
             public List<Item> Items = new List<Item>();
             public int Cell = CellSize;
             public List<List<int>> Same = new List<List<int>>(); // slots whose materials are exactly alike, so they can share the first one's slot
+            public List<ColorSet> Colors = new List<ColorSet>();
             public List<string> Notes = new List<string>();
-            public int Saved { get { return Math.Max(0, Items.Count - 1) + Same.Sum(s => s.Count - 1); } }
+            public int Saved { get { return Math.Max(0, Items.Count - 1) + Colors.Sum(c => c.Items.Count - 1) + Same.Sum(s => s.Count - 1); } }
+        }
+
+        // Slots that one toggle or slider recolors together. They become one slot, with a combined material for each color.
+        class ColorSet
+        {
+            public string Name; // of the toggle
+            public List<Item> Items = new List<Item>();
+            public List<Look> Looks = new List<Look>(); // the first one is what the mesh wears now
+            public Dictionary<AnimationClip, List<KeyValuePair<float, Look>>> Steps = new Dictionary<AnimationClip, List<KeyValuePair<float, Look>>>();
+            public Vector2Int Size;
+        }
+
+        class Look
+        {
+            public Material[] Materials; // one for each item
+            public Material Combined;
         }
 
         // A material that the preview would combine, or that was left out by hand.
@@ -76,6 +93,7 @@ namespace SomniumAvatarToolkit
         [SerializeField] double otherMemory; // MB of everything that is not combined
         string result = "";
         Vector2 scroll, choiceScroll;
+        List<string> colored = new List<string>(); // toggles whose clothes get a combined material for each color
         int expected = -1; // material slots after combining, from the last preview
         [SerializeField] List<Choice> choices = new List<Choice>();
         [SerializeField] List<Material> leftOut = new List<Material>();
@@ -405,6 +423,7 @@ namespace SomniumAvatarToolkit
                 }
             }
             if (result.Contains("STOPPED:")) return Outcome.Stop("The materials could not be combined.", result);
+            if (colored.Count > 0) colors += "\nThese still change color, and the clothes that change together share one material now. Try every color: " + string.Join(", ", colored) + ".";
             string changed = string.Join("\n", choices.Where(c => c.Material != null && c.Weight >= 2 && !leftOut.Contains(c.Material)).Select(c => "- " + c.Material.name + ": " + c.Change));
             Run(true);
             if (result.Contains("STOPPED:")) return Outcome.Stop("The materials could not be combined.", result);
@@ -426,10 +445,12 @@ namespace SomniumAvatarToolkit
             var log = new StringBuilder(apply ? "Combine materials, result\n" : "Combine materials, preview (nothing changed)\n");
             try
             {
+                swapCache.Clear();
                 var clips = new HashSet<AnimationClip>();
                 foreach (AnimatorState state in AllStates(controller)) CollectClips(state.motion, clips);
                 List<Plan> plans = MergedRenderers().Select(r => MakePlan(r, clips)).ToList();
                 int before = Slots();
+                colored = plans.SelectMany(p => p.Colors).Select(c => c.Name + " (" + c.Looks.Count + " colors)").Distinct().ToList();
                 foreach (Plan plan in plans)
                 {
                     log.AppendLine("\n" + plan.Renderer.name + ": " + plan.Renderer.sharedMaterials.Length + " slots > "
@@ -437,6 +458,7 @@ namespace SomniumAvatarToolkit
                     foreach (List<int> same in plan.Same)
                         log.AppendLine("  Exactly the same, so they share one slot and look no different: " + string.Join(", ", same.Select(s => plan.Renderer.sharedMaterials[s].name)));
                     if (plan.Items.Count > 0) log.AppendLine("  Combined: " + string.Join(", ", plan.Items.Select(i => i.Material.name)));
+                    foreach (ColorSet set in plan.Colors) log.AppendLine("  Combined, with " + set.Looks.Count + " colors for " + set.Name + ": " + string.Join(", ", set.Items.Select(i => i.Material.name)));
                     foreach (string note in plan.Notes) log.AppendLine("  " + note);
                 }
                 if (!apply) ListChoices(plans, log);
@@ -525,8 +547,105 @@ namespace SomniumAvatarToolkit
                 .OrderByDescending(g => g.Count()).ToList();
             if (groups.Count > 0 && groups[0].Count() > 1) plan.Items = groups[0].ToList();
             foreach (Item left in candidates.Except(plan.Items)) plan.Notes.Add("Kept, nothing to combine it with: " + left.Material.name);
+            FindColors(plan, mesh, materials, uses, uv);
             FindSame(plan, materials, swapped);
             return plan;
+        }
+
+        const int MostLooks = 12; // each color needs pictures of its own
+
+        // Finds the slots that change color together, and what they look like with each color.
+        void FindColors(Plan plan, Mesh mesh, Material[] materials, List<Fades.Use> uses, List<Vector2> uv)
+        {
+            AnimatorControllerLayer[] layers = controller.layers;
+            var states = layers.Select(l => l.stateMachine == null ? new List<AnimatorState>() : AllStates(l.stateMachine)).ToList();
+            var byLayer = new Dictionary<int, List<int>>(); // layer > slots
+            for (int slot = 0; slot < materials.Length; slot++)
+            {
+                if (materials[slot] == null) continue;
+                var touching = Enumerable.Range(0, layers.Length).Where(l => states[l].Any(s => ClipsIn(s.motion).Any(c => SwapOf(c, plan.Path, slot) != null))).ToList();
+                // With two toggles on one slot, every mix would need a picture.
+                if (touching.Count != 1 || states[touching[0]].Any(s => s.motion is BlendTree && ClipsIn(s.motion).Any(c => SwapOf(c, plan.Path, slot) != null))) continue;
+                if (!byLayer.ContainsKey(touching[0])) byLayer.Add(touching[0], new List<int>());
+                byLayer[touching[0]].Add(slot);
+            }
+            foreach (var layer in byLayer.Where(l => l.Value.Count > 1))
+            {
+                var using_ = states[layer.Key].Where(s => s.motion is AnimationClip && layer.Value.Any(slot => SwapOf((AnimationClip)s.motion, plan.Path, slot) != null)).ToList();
+                var items = new List<Item>();
+                foreach (int slot in layer.Value)
+                {
+                    // Every material that this slot can wear has to fit in.
+                    var all = new List<Material> { materials[slot] };
+                    bool fits = true;
+                    foreach (AnimatorState state in using_)
+                    {
+                        ObjectReferenceKeyframe[] keys = SwapOf((AnimationClip)state.motion, plan.Path, slot);
+                        if (keys != null) all.AddRange(keys.Select(k => k.value as Material));
+                        else if (!state.writeDefaultValues) fits = false; // it would keep the color from before
+                    }
+                    var moved = new List<string>();
+                    if (!fits || all.Any(m => m == null || Shaders.IsLilToon(m) || Fades.IsLocked(m) || Number(m, "_Mode", 0) >= 2 || Kind(m) != Kind(all[0]) || leftOut.Contains(m) ||
+                        Maps.Any(p => Map(m, p) != null && (m.GetTextureScale(p) != Vector2.one || m.GetTextureOffset(p) != Vector2.zero)))) continue;
+                    var item = new Item { Slot = slot, Material = materials[slot], Triangles = mesh.GetTriangles(slot, true) };
+                    item.Sliders = all.Distinct().SelectMany(m => Fades.Sliders(m, plan.Path, uses, moved)).Distinct().ToList();
+                    if (moved.Count > 0 || item.Sliders.Any(s => !Fades.IsLighting(s))) continue;
+                    item.Plain = all.All(m => Maps.All(p => Map(m, p) == null));
+                    if (!item.Plain && (uv.Count != mesh.vertexCount || !FitUvs(item, uv))) continue;
+                    items.Add(item);
+                }
+                var group = items.GroupBy(i => Kind(i.Material)).OrderByDescending(g => g.Count()).FirstOrDefault();
+                if (group == null || group.Count() < 2) continue;
+
+                var set = new ColorSet { Name = Regex.Replace(layers[layer.Key].name, @"^\[VF\d+\]\s*", ""), Items = group.ToList() };
+                set.Looks.Add(new Look { Materials = set.Items.Select(i => i.Material).ToArray() });
+                foreach (AnimationClip clip in using_.Select(s => (AnimationClip)s.motion).Distinct())
+                {
+                    List<ObjectReferenceKeyframe[]> keys = set.Items.Select(i => SwapOf(clip, plan.Path, i.Slot)).ToList();
+                    if (keys.All(k => k == null)) continue;
+                    var steps = new List<KeyValuePair<float, Look>>();
+                    foreach (float time in keys.Where(k => k != null).SelectMany(k => k).Select(k => k.time).Distinct().OrderBy(t => t))
+                    {
+                        Material[] worn = set.Items.Select((item, i) => keys[i] != null ? (Material)MenuUse.At(keys[i], time) : item.Material).ToArray();
+                        Look look = set.Looks.Find(l => l.Materials.SequenceEqual(worn));
+                        if (look == null) set.Looks.Add(look = new Look { Materials = worn });
+                        steps.Add(new KeyValuePair<float, Look>(time, look));
+                    }
+                    set.Steps.Add(clip, steps);
+                }
+                if (set.Looks.Count > MostLooks) { plan.Notes.Add("Kept, because " + set.Name + " has more than " + MostLooks + " colors."); continue; }
+                plan.Colors.Add(set);
+                foreach (Item item in set.Items) plan.Notes.Remove("Kept for its color toggle: " + item.Material.name);
+            }
+        }
+
+        // Only materials of the same kind can become one.
+        static string Kind(Material material)
+        {
+            return material.shader.name + "|" + Number(material, "_Mode", 0) + "|" + Number(material, "_Cull", 2);
+        }
+
+        static IEnumerable<AnimationClip> ClipsIn(Motion motion)
+        {
+            var found = new HashSet<AnimationClip>();
+            CollectClips(motion, found);
+            return found;
+        }
+
+        readonly Dictionary<AnimationClip, Dictionary<string, ObjectReferenceKeyframe[]>> swapCache = new Dictionary<AnimationClip, Dictionary<string, ObjectReferenceKeyframe[]>>();
+
+        // How a clip changes the material in a slot, or null.
+        ObjectReferenceKeyframe[] SwapOf(AnimationClip clip, string path, int slot)
+        {
+            Dictionary<string, ObjectReferenceKeyframe[]> swaps;
+            if (!swapCache.TryGetValue(clip, out swaps))
+            {
+                swapCache.Add(clip, swaps = new Dictionary<string, ObjectReferenceKeyframe[]>());
+                foreach (EditorCurveBinding binding in AnimationUtility.GetObjectReferenceCurveBindings(clip))
+                    if (SlotOf(binding.propertyName) >= 0) swaps[binding.path + "|" + SlotOf(binding.propertyName)] = AnimationUtility.GetObjectReferenceCurve(clip, binding);
+            }
+            ObjectReferenceKeyframe[] keys;
+            return swaps.TryGetValue(path + "|" + slot, out keys) && keys.Length > 0 ? keys : null;
         }
 
         // Creators often save the same material under several names, one for each piece of metal. One slot is enough for those,
@@ -648,6 +767,7 @@ namespace SomniumAvatarToolkit
             var meshes = new List<Mesh>();
             var materials = new List<Material[]>();
             var slotMaps = new Dictionary<string, int[]>();
+            recolor.Clear();
             for (int p = 0; p < plans.Count; p++)
             {
                 Plan plan = plans[p];
@@ -659,12 +779,39 @@ namespace SomniumAvatarToolkit
                     var sizes = new List<ImportSize>();
                     try
                     {
-                        Enlarge(plan, sizes);
-                        combined = BuildMaterial(plan, size, folder, log);
+                        Enlarge(plan.Items, plan.Cell, sizes);
+                        combined = BuildMaterial(plan.Items, plan.Renderer.name.Replace("_Merged", "") + "_Combined", size, folder, log, null);
                     }
                     finally
                     {
                         foreach (ImportSize back in sizes) back.Apply();
+                    }
+                }
+
+                foreach (ColorSet set in plan.Colors)
+                {
+                    set.Size = Layout(set.Items, CellSize);
+                    var made = new Dictionary<string, Texture2D>();
+                    for (int l = 0; l < set.Looks.Count; l++)
+                    {
+                        EditorUtility.DisplayProgressBar("Combining materials", set.Name + ", color " + (l + 1) + " of " + set.Looks.Count, (p + (l + 0.5f) / set.Looks.Count) / plans.Count);
+                        Look look = set.Looks[l];
+                        List<Item> worn = set.Items.Select((item, i) => new Item { Slot = item.Slot, Material = look.Materials[i], Triangles = item.Triangles, Plain = item.Plain,
+                            RepeatX = item.RepeatX, RepeatY = item.RepeatY, Uvs = item.Uvs, Rect = item.Rect, Sliders = item.Sliders }).ToList();
+                        var sizes = new List<ImportSize>();
+                        try
+                        {
+                            Enlarge(worn, CellSize, sizes);
+                            string file = string.Join("_", set.Name.Split(Path.GetInvalidFileNameChars()));
+                            look.Combined = BuildMaterial(worn, plan.Renderer.name.Replace("_Merged", "") + "_" + file + "_" + (l + 1), set.Size, folder, log, made);
+                            // For the comparison in step 9, which goes by the names.
+                            look.Combined.SetOverrideTag(SourcesTag, string.Join("|", look.Materials.Select(m => m.name)));
+                            EditorUtility.SetDirty(look.Combined);
+                        }
+                        finally
+                        {
+                            foreach (ImportSize back in sizes) back.Apply();
+                        }
                     }
                 }
 
@@ -674,10 +821,12 @@ namespace SomniumAvatarToolkit
                 for (int slot = 0; slot < old.Length; slot++)
                 {
                     if (plan.Items.Any(i => i.Slot == slot)) { map[slot] = -1; continue; }
+                    ColorSet recolored = plan.Colors.Find(c => c.Items.Any(i => i.Slot == slot));
+                    if (recolored != null && recolored.Items[0].Slot != slot) { map[slot] = map[recolored.Items[0].Slot]; continue; }
                     List<int> same = plan.Same.Find(s => s.Contains(slot));
                     if (same != null && same[0] != slot) { map[slot] = map[same[0]]; continue; } // the first one has the lowest number, so it is done already
                     map[slot] = kept.Count;
-                    kept.Add(old[slot]);
+                    kept.Add(recolored != null ? recolored.Looks[0].Combined : old[slot]);
                 }
                 for (int slot = 0; slot < old.Length; slot++) if (map[slot] < 0) map[slot] = kept.Count;
                 if (combined != null) kept.Add(combined);
@@ -687,6 +836,7 @@ namespace SomniumAvatarToolkit
                 meshes.Add(mesh);
                 materials.Add(kept.ToArray());
                 slotMaps.Add(plan.Path, map);
+                foreach (ColorSet set in plan.Colors) recolor.Add(new Recolor { Path = plan.Path, Slots = new HashSet<int>(set.Items.Select(i => i.Slot)), To = map[set.Items[0].Slot], Set = set });
             }
 
             // Color toggles name the slot number, so move them to the new numbers.
@@ -741,14 +891,14 @@ namespace SomniumAvatarToolkit
         }
 
         // Somnium's converter lowers the import size of many pictures, but their files keep all the detail. This brings back what fits in the combined picture.
-        static void Enlarge(Plan plan, List<ImportSize> before)
+        static void Enlarge(List<Item> items, int cell, List<ImportSize> before)
         {
-            foreach (Texture texture in plan.Items.SelectMany(i => Maps.Select(m => Map(i.Material, m))).Where(t => t != null).Distinct().ToList())
+            foreach (Texture texture in items.SelectMany(i => Maps.Select(m => Map(i.Material, m))).Where(t => t != null).Distinct().ToList())
             {
                 string path = AssetDatabase.GetAssetPath(texture);
                 var importer = AssetImporter.GetAtPath(path) as TextureImporter;
                 if (importer == null || before.Any(b => b.Path == path)) continue;
-                int now = Mathf.Max(texture.width, texture.height), wanted = Mathf.Min(plan.Cell, PictureSizes.FileSize(importer));
+                int now = Mathf.Max(texture.width, texture.height), wanted = Mathf.Min(cell, PictureSizes.FileSize(importer));
                 if (now >= wanted) continue;
                 TextureImporterPlatformSettings desktop = importer.GetPlatformTextureSettings("Standalone");
                 before.Add(new ImportSize { Path = path, Default = importer.maxTextureSize, Desktop = desktop.overridden ? desktop.maxTextureSize : 0 });
@@ -788,7 +938,7 @@ namespace SomniumAvatarToolkit
             var owner = Enumerable.Repeat(-1, count).ToArray();
             for (int slot = 0; slot < slotMap.Length; slot++)
             {
-                if (plan.Items.Any(i => i.Slot == slot)) continue;
+                if (plan.Items.Any(i => i.Slot == slot) || plan.Colors.Any(c => c.Items.Any(i => i.Slot == slot))) continue;
                 int[] own = source.GetTriangles(slot, true);
                 foreach (int v in own) owner[v] = slot;
                 triangles[slotMap[slot]].AddRange(own);
@@ -798,8 +948,9 @@ namespace SomniumAvatarToolkit
             source.GetUVs(0, uvs);
             if (uvs.Count != count) uvs = Enumerable.Repeat(Vector2.zero, count).ToList();
             Vector2[] original = uvs.ToArray();
-            foreach (Item item in plan.Items)
+            foreach (var part in plan.Items.Select(i => new { Item = i, Size = size }).Concat(plan.Colors.SelectMany(c => c.Items.Select(i => new { Item = i, Size = c.Size }))))
             {
+                Item item = part.Item;
                 var moved = new Dictionary<int, int>();
                 foreach (int v in item.Triangles)
                 {
@@ -816,7 +967,7 @@ namespace SomniumAvatarToolkit
                         else owner[v] = item.Slot;
                         Vector2 inside = item.Plain ? new Vector2(0.5f, 0.5f)
                             : new Vector2(item.Uvs[v].x / item.RepeatX, item.Uvs[v].y / item.RepeatY);
-                        uvs[target] = new Vector2((item.Rect.x + inside.x * item.Rect.width) / size.x, (item.Rect.y + inside.y * item.Rect.height) / size.y);
+                        uvs[target] = new Vector2((item.Rect.x + inside.x * item.Rect.width) / part.Size.x, (item.Rect.y + inside.y * item.Rect.height) / part.Size.y);
                         moved.Add(v, target);
                     }
                     triangles[slotMap[item.Slot]].Add(target);
@@ -886,9 +1037,9 @@ namespace SomniumAvatarToolkit
 
         // ---------- Textures and material ----------
 
-        static Material BuildMaterial(Plan plan, Vector2Int size, string folder, StringBuilder log)
+        static Material BuildMaterial(List<Item> items, string name, Vector2Int size, string folder, StringBuilder log, Dictionary<string, Texture2D> made)
         {
-            Material cube = CubeSource(plan.Items), matcap = MatcapSource(plan.Items);
+            Material cube = CubeSource(items), matcap = MatcapSource(items);
             Texture matcapTexture = matcap != null ? Map(matcap, "_Matcap") : null;
 
             int pixels = size.x * size.y;
@@ -898,11 +1049,11 @@ namespace SomniumAvatarToolkit
             var cubeMask = Enumerable.Repeat(new Color32(0, 0, 0, 255), pixels).ToArray();
             var matcapMask = Enumerable.Repeat(new Color32(0, 0, 0, 255), pixels).ToArray();
             // The largest metal part gives the settings that can't be put in a picture, such as the tint of the reflection.
-            Material metal = plan.Items.OrderByDescending(i => i.Triangles.Length).Select(i => i.Material).FirstOrDefault(MaterialExtras.HasMetal);
-            float brightest = plan.Items.Max(i => MaterialExtras.Highlight(i.Material));
+            Material metal = items.OrderByDescending(i => i.Triangles.Length).Select(i => i.Material).FirstOrDefault(MaterialExtras.HasMetal);
+            float brightest = items.Max(i => MaterialExtras.Highlight(i.Material));
             Color32[] metals = metal != null ? new Color32[pixels] : null;
 
-            foreach (Item item in plan.Items)
+            foreach (Item item in items)
             {
                 Material m = item.Material;
                 int w = item.Rect.width, h = item.Rect.height;
@@ -917,7 +1068,7 @@ namespace SomniumAvatarToolkit
                 bool hasBump = Map(m, "_BumpMap") != null;
                 float bumpScale = Number(m, "_BumpScale", 1); // goes into the picture, because the combined material has one strength for all
                 if (HasDetail(m)) log.AppendLine("  " + m.name + ": loses its fine detail texture.");
-                string lost = MaterialExtras.Lost(m, plan.Items.Select(i => i.Material));
+                string lost = MaterialExtras.Lost(m, items.Select(i => i.Material));
                 if (lost != "") log.AppendLine("  " + m.name + ": loses " + lost + ".");
                 bool hasAlpha = Map(m, "_AlphaMask") != null && Number(m, "_MainAlphaMaskMode", 0) > 0;
                 Color tint = m.HasProperty("_Color") ? m.GetColor("_Color").linear : Color.white;
@@ -952,35 +1103,34 @@ namespace SomniumAvatarToolkit
                     }
             }
 
-            string name = plan.Renderer.name.Replace("_Merged", "") + "_Combined";
-            Material start = StartOf(plan.Items);
+            Material start = StartOf(items);
             var material = new Material(start) { name = name };
-            MaterialExtras.Clean(material, plan.Items.Select(i => i.Material), Maps);
+            MaterialExtras.Clean(material, items.Select(i => i.Material), Maps);
             // Keeps the lighting sliders moving once it is locked.
-            foreach (string setting in plan.Items.SelectMany(i => i.Sliders).Distinct())
+            foreach (string setting in items.SelectMany(i => i.Sliders).Distinct())
                 if (material.HasProperty(setting)) material.SetOverrideTag(setting + "Animated", "1");
             material.SetColor("_Color", Color.white);
-            material.SetTexture("_MainTex", Save(color, size, 1, folder, name + "_Color", true, false));
-            material.SetTexture("_BumpMap", Save(normal, size, 1, folder, name + "_Normal", false, true));
+            material.SetTexture("_MainTex", Save(made, color, size, 1, folder, name + "_Color", true, false));
+            material.SetTexture("_BumpMap", Save(made, normal, size, 1, folder, name + "_Normal", false, true));
             if (material.HasProperty("_BumpScale")) material.SetFloat("_BumpScale", 1f);
             // Or every part would get the fine detail of the material that this one started from.
             foreach (string property in new[] { "_DetailTex", "_DetailNormalMap", "_DetailMask" })
                 if (material.HasProperty(property)) material.SetTexture(property, null);
             if (material.HasProperty("_DetailEnabled")) material.SetFloat("_DetailEnabled", 0f);
-            material.SetTexture("_LightingAOMaps", Save(shade, size, 2, folder, name + "_AO", false, false));
+            material.SetTexture("_LightingAOMaps", Save(made, shade, size, 2, folder, name + "_AO", false, false));
             material.EnableKeyword("PROP_LIGHTINGAOMAPS");
             if (material.HasProperty("_AlphaMask")) material.SetTexture("_AlphaMask", null);
             if (cube != null)
             {
-                MaterialExtras.SetMask(material, "_CubeMapMask", Save(cubeMask, size, 2, folder, name + "_CubeMask", false, false));
+                MaterialExtras.SetMask(material, "_CubeMapMask", Save(made, cubeMask, size, 2, folder, name + "_CubeMask", false, false));
                 material.SetFloat("_CubeMapBlendAmount", 1f);
             }
-            if (metal != null) MaterialExtras.SetMetal(material, metal, Save(metals, size, 2, folder, name + "_Metal", false, false), brightest);
+            if (metal != null) MaterialExtras.SetMetal(material, metal, Save(made, metals, size, 2, folder, name + "_Metal", false, false), brightest);
             if (matcap != null)
             {
                 MaterialExtras.CopyMatcap(matcap, material);
                 material.SetTexture("_Matcap", matcapTexture);
-                MaterialExtras.SetMask(material, "_MatcapMask", Save(matcapMask, size, 2, folder, name + "_MatcapMask", false, false));
+                MaterialExtras.SetMask(material, "_MatcapMask", Save(made, matcapMask, size, 2, folder, name + "_MatcapMask", false, false));
                 material.SetFloat("_MatcapEnable", 1f);
                 material.EnableKeyword("POI_MATCAP0");
             }
@@ -1057,6 +1207,17 @@ namespace SomniumAvatarToolkit
             }
         }
 
+        // "made" has the pictures of the colors before this one, because most colors share everything but the color itself.
+        static Texture2D Save(Dictionary<string, Texture2D> made, Color32[] pixels, Vector2Int size, int shrink, string folder, string name, bool srgb, bool normal)
+        {
+            string key = made == null ? "" : Hash128.Compute(pixels) + "|" + shrink + srgb + normal;
+            Texture2D known;
+            if (made != null && made.TryGetValue(key, out known)) return known;
+            known = Save(pixels, size, shrink, folder, name, srgb, normal);
+            if (made != null) made.Add(key, known);
+            return known;
+        }
+
         static Texture2D Save(Color32[] pixels, Vector2Int size, int shrink, string folder, string name, bool srgb, bool normal)
         {
             var texture = new Texture2D(size.x, size.y, TextureFormat.RGBA32, false, !srgb);
@@ -1130,7 +1291,19 @@ namespace SomniumAvatarToolkit
             return tree;
         }
 
-        static AnimationClip ConvertClip(AnimationClip clip, Dictionary<string, int[]> slotMaps, string folder, Dictionary<AnimationClip, AnimationClip> done)
+        internal const string SourcesTag = "CombinedFrom"; // the names of the materials that went into a combined one
+
+        // Slots that became one slot with a combined material for each color.
+        class Recolor
+        {
+            public string Path;
+            public HashSet<int> Slots;
+            public int To;
+            public ColorSet Set;
+        }
+        readonly List<Recolor> recolor = new List<Recolor>();
+
+        AnimationClip ConvertClip(AnimationClip clip, Dictionary<string, int[]> slotMaps, string folder, Dictionary<AnimationClip, AnimationClip> done)
         {
             AnimationClip result;
             if (done.TryGetValue(clip, out result)) return result;
@@ -1139,7 +1312,7 @@ namespace SomniumAvatarToolkit
             {
                 int[] map;
                 int slot = SlotOf(b.propertyName);
-                return slot >= 0 && slotMaps.TryGetValue(b.path, out map) && slot < map.Length && map[slot] != slot;
+                return slot >= 0 && slotMaps.TryGetValue(b.path, out map) && slot < map.Length && (map[slot] != slot || recolor.Any(r => r.Path == b.path && r.Slots.Contains(slot)));
             }).ToList();
             if (moving.Count > 0)
             {
@@ -1151,9 +1324,13 @@ namespace SomniumAvatarToolkit
                 {
                     int slot = SlotOf(binding.propertyName);
                     EditorCurveBinding moved = binding;
+                    if (recolor.Any(r => r.Path == binding.path && r.Slots.Contains(slot))) continue;
                     moved.propertyName = binding.propertyName.Replace("[" + slot + "]", "[" + slotMaps[binding.path][slot] + "]");
                     AnimationUtility.SetObjectReferenceCurve(result, moved, AnimationUtility.GetObjectReferenceCurve(clip, binding));
                 }
+                foreach (Recolor change in recolor.Where(r => r.Set.Steps.ContainsKey(clip)))
+                    AnimationUtility.SetObjectReferenceCurve(result, EditorCurveBinding.PPtrCurve(change.Path, typeof(SkinnedMeshRenderer), "m_Materials.Array.data[" + change.To + "]"),
+                        change.Set.Steps[clip].Select(s => new ObjectReferenceKeyframe { time = s.Key, value = s.Value.Combined }).ToArray());
                 string file = string.Join("_", clip.name.Split(Path.GetInvalidFileNameChars()));
                 AssetDatabase.CreateAsset(result, AssetDatabase.GenerateUniqueAssetPath(folder + "/" + file + ".anim"));
             }

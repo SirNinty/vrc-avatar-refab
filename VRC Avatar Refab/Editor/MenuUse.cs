@@ -97,7 +97,7 @@ namespace SomniumAvatarToolkit
                         var keys = clip != null ? Swap(clip, key) : null;
                         if (keys != null)
                         {
-                            worn = keys.Length > 0 ? keys[keys.Length - 1].value as Material : null;
+                            worn = At(keys, TimeOf(state, clip, values)) as Material;
                             break;
                         }
                         if (state.writeDefaultValues) break; // puts back what the mesh wears in the scene
@@ -144,6 +144,22 @@ namespace SomniumAvatarToolkit
             EditorUtility.SetDirty(controller);
             AssetDatabase.SaveAssets();
             return names.Distinct().ToList();
+        }
+
+        // A slider often walks through one animation with a key for every color. Then the slider's value says where in it the avatar starts.
+        static float TimeOf(AnimatorState state, AnimationClip clip, Dictionary<string, float> values)
+        {
+            float value;
+            return state.timeParameterActive && values.TryGetValue(state.timeParameter, out value) ? Mathf.Clamp01(value) * clip.length : float.MaxValue;
+        }
+
+        // What a swap shows at this time. It stays the same until the next key.
+        internal static UnityEngine.Object At(ObjectReferenceKeyframe[] keys, float time)
+        {
+            if (keys.Length == 0) return null;
+            var found = keys[0].value;
+            foreach (var key in keys) if (key.time <= time + 0.0001f) found = key.value;
+            return found;
         }
 
         static string Key(string path, int slot)

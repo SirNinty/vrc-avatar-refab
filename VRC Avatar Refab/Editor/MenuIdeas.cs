@@ -26,6 +26,8 @@ namespace SomniumAvatarToolkit
         static readonly Regex Technical = new Regex(@"light(ing)?|shadows?|brightness|emission|glow|monochrom\w*|grayscale|smoothing|final colou?r|unlit|exposure", RegexOptions.IgnoreCase);
         static readonly Regex Useful = new Regex(@"brightness|emission|glow", RegexOptions.IgnoreCase);
 
+        static readonly Regex Clothes = new Regex(@"\b(hair|tops?|shirts?|jackets?|coats?|hoodies?|pants|jeans|shorts|skirts?|dress|bottoms?|shoes?|boots?|clothes|clothing|outfit)\b", RegexOptions.IgnoreCase);
+
         // Starts with everything ticked and takes the smallest step again and again, until it fits.
         public static MenuPlan Make(List<Item> items, int limit)
         {
@@ -96,6 +98,8 @@ namespace SomniumAvatarToolkit
             if (Must.Contains(item)) return 1000f;
             if (HardToSee.Contains(item)) return 0.5f;
             if (IsTuning(item)) return Useful.IsMatch(item.Label) ? 2f : 0.9f;
+            // A player who can recolor clothes and hair misses that more than one of many accessories.
+            if (item.IsColor && Clothes.IsMatch(item.Label)) return 10f;
             if (item.IsColor) return 5f;
             // Something to wear, going by its name or by where its mesh sits. The rest is often a gadget's setting.
             bool known = MenuIdea.Known(item);

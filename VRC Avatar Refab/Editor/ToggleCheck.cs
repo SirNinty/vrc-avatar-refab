@@ -434,6 +434,9 @@ namespace SomniumAvatarToolkit
 
             if (swaps.Count == 0) return problems;
             var used = new HashSet<string>(MaterialsIn(after, AnimationUtility.GetObjectReferenceCurveBindings(after)));
+            // Step 4 made one material for each color, which remembers what went into it.
+            used.UnionWith(AnimationUtility.GetObjectReferenceCurveBindings(after).SelectMany(b => AnimationUtility.GetObjectReferenceCurve(after, b)).Select(k => k.value).OfType<Material>()
+                .SelectMany(m => m.GetTag(MaterialPage.SourcesTag, false, "").Split('|')).Select(n => Regex.Replace(n, "[^0-9A-Za-z]", "_")));
             var missing = MaterialsIn(before, swaps).Where(m => !used.Any(u => u.StartsWith(m, StringComparison.Ordinal))).Distinct().ToList();
             if (missing.Count > 0) problems.Add("doesn't switch to the material " + Short(missing));
             return problems;
