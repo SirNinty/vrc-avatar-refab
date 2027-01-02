@@ -373,10 +373,16 @@ namespace SomniumAvatarToolkit
             string problem = FindProblem();
             if (problem != null) return Outcome.Stop(problem);
             int before = Skinned();
-            Run();
+            var merged = ActiveGroups().SelectMany(g => g).ToList();
+            string faded = string.Join(", ", merged.Where(p => instant.Contains(PathOf(p))).Select(p => p.Renderer.name)),
+                kept = string.Join("\n", merged.Where(p => dissolving.ContainsKey(PathOf(p))).Select(p => "- " + p.Renderer.name + ": " + string.Join(", ", dissolving[PathOf(p)].Take(4))));
+            try { Run(); }
+            finally { instant.Clear(); } // merging by hand keeps the effect
+            if (faded.Length > 0) report += "\nThese appear and disappear at once now, without their dissolve effect, because that would dissolve everything they are merged with: " + faded + ".\n";
+            if (kept.Length > 0) report += "\nThese kept their dissolve effect, because these animations hide them with it:\n" + kept + "\n";
             if (report.StartsWith("Stopped", StringComparison.Ordinal)) return Outcome.Stop("The parts could not be merged.", report);
             int after = Skinned(), meshes = avatar.GetComponentsInChildren<Renderer>(true).Count(r => r is SkinnedMeshRenderer || r is MeshRenderer);
-            string text = "Merged " + before + " skinned meshes into " + after + ".", look = Outcome.ToCheck(report);
+            string text = "Merged " + before + " skinned meshes into " + after + "." + (faded.Length > 0 ? " Merged clothes switch at once now, instead of dissolving." : ""), look = Outcome.ToCheck(report.Split(new[] { "\nThese " }, StringSplitOptions.None)[0]);
             if (after > MaxSkinned || meshes > MaxMeshes)
                 return Outcome.Check(text + " That is still over Somnium's limit of " + MaxSkinned + " skinned meshes and " + MaxMeshes + " meshes in all, so cut some that you don't need.", report);
             return look.Length > 0 ? Outcome.Check(text + " Have a look at these:\n" + look, report) : Outcome.Done(text, report);
@@ -417,16 +423,62 @@ namespace SomniumAvatarToolkit
             KeepApart(clips, all, slots);
         }
 
+        [NonSerialized] readonly HashSet<string> instant = new HashSet<string>(); // parts that lose their dissolve effect in the merge
+        [NonSerialized] readonly Dictionary<string, List<string>> dissolving = new Dictionary<string, List<string>>(); // parts that need it, and the animations that hide them with it
+
+        string PathOf(Part part)
+        {
+            return AnimationUtility.CalculateTransformPath(part.Renderer.transform, avatar.transform);
+        }
+
+        static bool IsDissolve(string property)
+        {
+            return property.StartsWith("material._Dissolve", StringComparison.Ordinal) || property.StartsWith("material._EnableDissolve", StringComparison.Ordinal);
+        }
+
+        // Clothes often dissolve while a toggle also switches them off. Then the effect is only for show, and can go.
+        void FindDissolving(List<ClipData> clips)
+        {
+            instant.Clear();
+            dissolving.Clear();
+            // An animation that plays once on the way to another state isn't how a part ends up.
+            var states = controller.layers.Where(l => l.stateMachine != null).SelectMany(l => AllStates(l.stateMachine)).ToList();
+            var stays = new HashSet<AnimationClip>();
+            foreach (var state in states.Where(s => !s.transitions.Any(t => t.hasExitTime && t.conditions.Length == 0))) CollectClips(state.motion, stays);
+            foreach (Part part in parts)
+            {
+                string path = PathOf(part);
+                var hiding = new List<string>();
+                bool any = false;
+                foreach (var clip in clips)
+                {
+                    var own = clip.Floats.Where(f => f.Binding.path == path && f.Curve.length > 0).ToList();
+                    if (!own.Any(f => IsDissolve(f.Binding.propertyName))) continue;
+                    any = true;
+                    if (!stays.Contains(clip.Clip) || !own.Any(f => f.Binding.propertyName.StartsWith("material._DissolveAlpha") && Last(f) > 0.5f)) continue; // 1 is invisible
+                    if (!own.Any(f => (f.Binding.propertyName == "m_IsActive" || f.Binding.propertyName == "m_Enabled") && Last(f) < 0.5f)) hiding.Add(clip.Clip.name);
+                }
+                if (hiding.Count > 0) dissolving[path] = hiding;
+                else if (any) instant.Add(path);
+            }
+        }
+
+        static float Last(FloatCurve curve)
+        {
+            return curve.Curve.keys[curve.Curve.length - 1].value;
+        }
+
         // Some toggles can't work quite the same on a merged part. Those parts stay out, as long as there is room for more meshes.
         void KeepApart(List<ClipData> clips, int all, int slots)
         {
-            Func<Part, string> pathOf = p => AnimationUtility.CalculateTransformPath(p.Renderer.transform, avatar.transform);
+            FindDissolving(clips);
+            Func<Part, string> pathOf = PathOf;
             var curves = clips.Select(c => c.Floats.ToLookup(f => f.Binding.path)).ToList();
             // One toggle hides a piece of another part, such as straps that lie under a jacket. After a merge, two toggles would fight over that piece.
             var hides = parts.ToDictionary(p => p, p =>
             {
                 string path = pathOf(p);
-                return curves.Count(c => c[path].All(f => f.Binding.propertyName != "m_IsActive") && c[path].Any(f =>
+                return (dissolving.ContainsKey(path) ? dissolving[path].Count : 0) + curves.Count(c => c[path].All(f => f.Binding.propertyName != "m_IsActive") && c[path].Any(f =>
                     TileLogic.OldTile(f.Binding.propertyName) >= 0 && f.Curve.keys.Any(k => k.value > 0.5f) ||
                     f.Binding.propertyName == "m_Enabled" && typeof(Renderer).IsAssignableFrom(f.Binding.type) && f.Curve.keys.Any(k => k.value < 0.5f)));
             });
@@ -436,7 +488,7 @@ namespace SomniumAvatarToolkit
                 string path = pathOf(p);
                 var found = new Dictionary<string, string>();
                 for (int i = 0; i < curves.Count; i++)
-                    foreach (var f in curves[i][path].Where(f => f.Binding.propertyName.StartsWith("material.") && TileLogic.OldTile(f.Binding.propertyName) < 0 && !Fades.IsLighting(f.Binding.propertyName.Substring("material.".Length))))
+                    foreach (var f in curves[i][path].Where(f => !(instant.Contains(path) && IsDissolve(f.Binding.propertyName)) && f.Binding.propertyName.StartsWith("material.") && TileLogic.OldTile(f.Binding.propertyName) < 0 && !Fades.IsLighting(f.Binding.propertyName.Substring("material.".Length))))
                         found[i + "|" + f.Binding.propertyName] = string.Join(",", f.Curve.keys.Select(k => k.value.ToString("R")));
                 return found;
             });
@@ -509,6 +561,16 @@ namespace SomniumAvatarToolkit
             if (plans.Count == 0) throw new InvalidOperationException("None of the chosen parts could be merged.\n" + string.Join("\n", warnings));
 
             Dictionary<Material, Material> replacements = SwapMaterials(copy, plans, clips, channel, folder, warnings);
+            // These are the copies, so the avatar that this started from keeps the effect.
+            Func<PartPlan, IEnumerable<Material>> wears = p => p.Source.sharedMaterials.Concat(clips.SelectMany(c => c.Objects).Where(o => o.Binding.path == p.Path).SelectMany(o => o.Keys).Select(k => k.value as Material)
+                .Select(m => m != null && replacements.ContainsKey(m) ? replacements[m] : m)).Where(m => m != null);
+            var still = new HashSet<Material>(plans.SelectMany(p => p).Where(p => !instant.Contains(p.Path)).SelectMany(wears));
+            foreach (Material material in plans.SelectMany(p => p).Where(p => instant.Contains(p.Path)).SelectMany(wears).Distinct().Where(m => !still.Contains(m) && m.HasProperty("_EnableDissolve")).ToList())
+            {
+                material.SetFloat("_EnableDissolve", 0f);
+                material.DisableKeyword("DISTORT");
+                EditorUtility.SetDirty(material);
+            }
 
             var removed = new HashSet<UnityEngine.Object>();
             for (int g = 0; g < plans.Count; g++)
@@ -536,7 +598,7 @@ namespace SomniumAvatarToolkit
 
             EditorUtility.DisplayProgressBar("Merging parts", "Converting toggles", 1);
             int converted;
-            ConvertController(newController, clips, plans.SelectMany(p => p).ToList(), replacements, folder, warnings, out converted);
+            ConvertController(newController, clips, plans.SelectMany(p => p).ToList(), replacements, instant, folder, warnings, out converted);
             log.AppendLine();
             log.AppendLine("Animator: " + AssetDatabase.GetAssetPath(newController) + " (" + converted + " clips converted)");
 
@@ -1147,6 +1209,7 @@ namespace SomniumAvatarToolkit
             public List<ClipData> Clips;
             public List<PartPlan> Parts;
             public Dictionary<Material, Material> Replacements;
+            public HashSet<string> Instant; // parts that lose their dissolve effect
             public string Folder;
             public List<string> Warnings;
             public Dictionary<AnimationClip, AnimationClip> Done = new Dictionary<AnimationClip, AnimationClip>();
@@ -1162,14 +1225,14 @@ namespace SomniumAvatarToolkit
         }
 
         static void ConvertController(AnimatorController controller, List<ClipData> clips, List<PartPlan> parts,
-            Dictionary<Material, Material> replacements, string folder, List<string> warnings, out int converted)
+            Dictionary<Material, Material> replacements, HashSet<string> instant, string folder, List<string> warnings, out int converted)
         {
             string path = AssetDatabase.GetAssetPath(controller);
             AssetDatabase.CreateFolder(folder, "Clips");
 
             var job = new Conversion
             {
-                Clips = clips, Parts = parts, Replacements = replacements, Folder = folder + "/Clips", Warnings = warnings
+                Clips = clips, Parts = parts, Replacements = replacements, Instant = instant, Folder = folder + "/Clips", Warnings = warnings
             };
             var resting = new HashSet<PartPlan>();
             foreach (AnimatorControllerLayer layer in controller.layers)
@@ -1304,7 +1367,7 @@ namespace SomniumAvatarToolkit
                     }
                     else if (property.StartsWith("material."))
                     {
-                        add(part, property, curve.Curve);
+                        if (!(job.Instant.Contains(part.Path) && IsDissolve(property))) add(part, property, curve.Curve);
                         oldFloats.Add(curve.Binding);
                     }
                 }

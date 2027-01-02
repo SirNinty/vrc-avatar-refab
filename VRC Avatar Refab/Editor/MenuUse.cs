@@ -49,7 +49,7 @@ namespace SomniumAvatarToolkit
             return AnimationUtility.GetCurveBindings(clip).Where(b => b.type == typeof(Animator) && b.path.Length == 0);
         }
 
-        static IEnumerable<AnimationClip> Clips(Motion motion)
+        internal static IEnumerable<AnimationClip> Clips(Motion motion)
         {
             var tree = motion as BlendTree;
             if (tree != null) return tree.children.SelectMany(c => Clips(c.motion));

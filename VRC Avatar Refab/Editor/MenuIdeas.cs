@@ -63,6 +63,17 @@ namespace SomniumAvatarToolkit
                 if (act == null) break;
                 act();
             }
+            // The settings of a gadget, such as Flashlight Hand, do nothing without the toggle that switches it on.
+            foreach (var toggle in plan.NoRoom.Where(i => !IsTuning(i)).ToList())
+            {
+                var name = Regex.Match(toggle.Label, @"^(.+?) (toggle|on ?/ ?off)$", RegexOptions.IgnoreCase);
+                if (!name.Success) continue;
+                var setting = left.Find(i => !Must.Contains(i) && i.Label.StartsWith(name.Groups[1].Value + " ", StringComparison.OrdinalIgnoreCase));
+                if (setting == null) continue;
+                left[left.IndexOf(setting)] = toggle;
+                plan.NoRoom.Remove(toggle);
+                plan.NoRoom.Add(setting);
+            }
             for (int i = 0; i < plan.Ideas.Count; i++) plan.Ideas[i].Finish(i, plan.Ideas);
             plan.Total = total();
             return plan;

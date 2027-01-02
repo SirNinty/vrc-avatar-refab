@@ -142,7 +142,19 @@ namespace SomniumAvatarToolkit
                 string.Join("\n  ", unsure.Distinct().Take(20)) + (unsure.Distinct().Count() > 20 ? "\n  and more" : "") +
                 "\nIf a slider stopped working, unlock its material, right-click the setting in the Inspector, mark it as animated, and lock again.\n";
             int left = Find().Keys.Count(m => !IsLocked(m));
-            onlyLighting = left == 0 && unsure.Count > 0 && unsure.All(u => Fades.IsLighting(u.Split(' ')[0]));
+            if (left == 0 && unsure.Count > 0)
+            {
+                // Lighting, and settings that no button in the menu moves, are nothing to worry about.
+                var menu = MenuPage.InMenu(avatar);
+                var moving = new HashSet<string>();
+                if (menu != null && controller != null)
+                {
+                    var layers = controller.layers;
+                    var used = MenuUse.Live(controller, menu).Where(i => layers[i].stateMachine != null).SelectMany(i => RestingTiles.States(layers[i].stateMachine)).SelectMany(s => MenuUse.Clips(s.motion)).Distinct();
+                    moving.UnionWith(Fades.Uses(used).Select(u => u.Property + " on " + u.Path.Substring(u.Path.LastIndexOf('/') + 1)));
+                }
+                onlyLighting = unsure.All(u => Fades.IsLighting(u.Split(' ')[0]) || menu != null && controller != null && !moving.Contains(u));
+            }
             verdict = left > 0 ? Verdict.Yellow(left + (left == 1 ? " material is" : " materials are") + " still unlocked. The result below names them.")
                 : unsure.Count > 0 ? Verdict.Yellow("Everything is locked, but some sliders may no longer move. The result below names them.")
                 : Verdict.Green("Done: every Poiyomi material is locked.");
