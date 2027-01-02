@@ -52,11 +52,13 @@ namespace SomniumAvatarToolkit
             new Stage("Attach loose items", 1, p => p.Attach()),
             new Stage("Leave out meshes", 2, p => p.Cut()),
             new Stage("Merge parts", 3, p => p.Merge()),
-            new Stage("Combine materials", 4, p => p.Window.Ready<MaterialPage>().Auto()),
+            new Stage("Choose the menu", 7, p => p.controller == null ? Outcome.Skip("There are no toggles.") : p.Window.Ready<MenuPage>().Choose(p.colors, p.gestures, p.always, p.never)),
+            new Stage("Combine materials", 4, p => p.Combine()),
             new Stage("Add physics", 5, p => p.AddPhysics()),
             new Stage("Trim bones", 6, p => p.Window.Ready<BonePage>().AutoBones()),
             new Stage("Fix stuck toggles", 6, p => p.controller == null ? Outcome.Skip("There are no toggles.") : p.Window.Ready<BonePage>().AutoDefaults()),
-            new Stage("Build the menu", 7, p => p.controller == null ? Outcome.Skip("There are no toggles, so there is no menu to make.") : p.Window.Ready<MenuPage>().Auto(p.colors, p.gestures)),
+            new Stage("Build the menu", 7, p => p.controller == null ? Outcome.Skip("There are no toggles, so there is no menu to make.") : p.Window.Ready<MenuPage>().Auto(p.colors, p.gestures, p.always, p.never)),
+            new Stage("Fit the sounds", 9, p => p.Window.Ready<ValidatePage>().AutoSounds()),
             new Stage("Fit the pictures", 9, p => p.Window.Ready<ValidatePage>().AutoPictures()),
             new Stage("Fit the mesh boxes", 9, p => p.Window.Ready<ValidatePage>().AutoBoxes()),
             new Stage("Lock materials", 8, p => p.Window.Ready<LockPage>().Auto()),
@@ -69,6 +71,13 @@ namespace SomniumAvatarToolkit
         [SerializeField] int system;
         [SerializeField] string file = ""; // chosen by hand
         [SerializeField] bool noToggles, wrongToggles, noPhysics, noUploadTools, tooMany;
+
+        // Parameters whose items the user wants in the menu, or doesn't.
+        [SerializeField] List<string> always = new List<string>(), never = new List<string>();
+        [NonSerialized] MenuPage menu; // works out what fits, once the user asks for the list
+        [NonSerialized] List<MenuPage.Row> rows;
+        static readonly string[] MenuChoices = { "Let the tool decide", "Always", "Never" };
+        Vector2 menuScroll;
 
         // The run
         [SerializeField] GameObject original, work;
@@ -94,6 +103,8 @@ namespace SomniumAvatarToolkit
             made.Clear();
             noToggles = wrongToggles = noPhysics = noUploadTools = tooMany = false;
             file = "";
+            always.Clear();
+            never.Clear();
             Look();
         }
 
@@ -124,6 +135,7 @@ namespace SomniumAvatarToolkit
         void Look()
         {
             var old = plan;
+            CloseMenu();
             plan = avatar != null ? QuickPlan.Make(avatar, controller) : null;
             if (plan == null) return;
             if (old != null)
@@ -350,8 +362,65 @@ namespace SomniumAvatarToolkit
         {
             if (plan.Export == null && !plan.Connected) return;
             Heading("Menu");
+            EditorGUI.BeginChangeCheck();
             colors = EditorGUILayout.ToggleLeft("Players can change colors", colors);
             gestures = EditorGUILayout.ToggleLeft("Hand signs change the face, if the avatar has that (VR only)", gestures);
+            if (EditorGUI.EndChangeCheck() && rows != null) EditorApplication.delayCall += ListMenu;
+            if (rows == null)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button("Choose what goes in...", GUILayout.Width(180), GUILayout.Height(24))) EditorApplication.delayCall += ListMenu;
+                    GUILayout.Label("Somnium's menu has room for 21 buttons. When an avatar has more toggles, the tool picks. Look here first if some matter more to you.", EditorStyles.wordWrappedLabel);
+                }
+                return;
+            }
+            EditorGUILayout.LabelField("In the menu: " + rows.Count(r => r.In) + " of " + rows.Count + ". Set the ones you care about to Always. What is left out keeps its starting look, and can't be changed in the game.", EditorStyles.wordWrappedLabel);
+            if (rows.Any(r => !r.In && r.Parts.Any(always.Contains))) ToolPage.Box("Not everything that you set to Always fits. Set something else to Never, or back to Let the tool decide.", MessageType.Warning);
+            menuScroll = EditorGUILayout.BeginScrollView(menuScroll, EditorStyles.helpBox, GUILayout.Height(Mathf.Min(260, 12 + rows.Count * 20)));
+            foreach (var row in rows)
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    int now = row.Parts.Any(always.Contains) ? 1 : row.Parts.Any(never.Contains) ? 2 : 0;
+                    GUILayout.Label(new GUIContent((row.In ? "\u2713  " : "\u2013  ") + row.Label, string.Join(", ", row.Parts)), GUILayout.Width(220));
+                    int picked = EditorGUILayout.Popup(now, MenuChoices, GUILayout.Width(150));
+                    GUILayout.Label(new GUIContent(row.Where, row.Where), EditorStyles.miniLabel, GUILayout.MinWidth(40));
+                    if (picked == now) continue;
+                    always.RemoveAll(row.Parts.Contains);
+                    never.RemoveAll(row.Parts.Contains);
+                    if (picked > 0) (picked == 1 ? always : never).AddRange(row.Parts);
+                    EditorApplication.delayCall += ListMenu;
+                }
+            EditorGUILayout.EndScrollView();
+        }
+
+        void ListMenu()
+        {
+            if (avatar == null || plan == null || running) return;
+            var animator = plan.Export != null ? AnimatorConnect.AnimatorOf(plan.Export) : controller;
+            if (animator == null) return;
+            if (menu == null)
+            {
+                menu = CreateInstance<MenuPage>();
+                menu.hideFlags = HideFlags.HideAndDontSave;
+                menu.Window = Window;
+                menu.StandInAvatar = avatar;
+                menu.StandInController = animator;
+            }
+            rows = menu.Preview(colors, gestures, always, never).OrderByDescending(r => r.In).ToList();
+            Repaint();
+        }
+
+        void CloseMenu()
+        {
+            if (menu != null) DestroyImmediate(menu);
+            menu = null;
+            rows = null;
+        }
+
+        void OnDisable()
+        {
+            CloseMenu();
         }
 
         void DrawRun()
@@ -688,6 +757,12 @@ namespace SomniumAvatarToolkit
                 made.Add(work);
             }
             return outcome;
+        }
+
+        Outcome Combine()
+        {
+            var chosen = controller != null ? Window.Ready<MenuPage>() : null;
+            return Window.Ready<MaterialPage>().Auto(chosen != null ? chosen.Chosen() : null, chosen != null ? chosen.Defaults(controller) : new Dictionary<string, float>());
         }
 
         Outcome AddPhysics()

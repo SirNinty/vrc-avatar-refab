@@ -414,6 +414,53 @@ namespace SomniumAvatarToolkit
             // Step 4 can only lower the slots of merged meshes, so too many slots ask for more merging too.
             MergeIdeas.Fit(ideas, Mathf.Max(Skinned() - MaxSkinned, all - MaxMeshes, slots - MaxSlots));
             for (int i = 0; i < parts.Count; i++) parts[i].Group = ideas[i].Group;
+            KeepApart(clips, all, slots);
+        }
+
+        // Some toggles can't work quite the same on a merged part. Those parts stay out, as long as there is room for more meshes.
+        void KeepApart(List<ClipData> clips, int all, int slots)
+        {
+            Func<Part, string> pathOf = p => AnimationUtility.CalculateTransformPath(p.Renderer.transform, avatar.transform);
+            var curves = clips.Select(c => c.Floats.ToLookup(f => f.Binding.path)).ToList();
+            // One toggle hides a piece of another part, such as straps that lie under a jacket. After a merge, two toggles would fight over that piece.
+            var hides = parts.ToDictionary(p => p, p =>
+            {
+                string path = pathOf(p);
+                return curves.Count(c => c[path].All(f => f.Binding.propertyName != "m_IsActive") && c[path].Any(f =>
+                    TileLogic.OldTile(f.Binding.propertyName) >= 0 && f.Curve.keys.Any(k => k.value > 0.5f) ||
+                    f.Binding.propertyName == "m_Enabled" && typeof(Renderer).IsAssignableFrom(f.Binding.type) && f.Curve.keys.Any(k => k.value < 0.5f)));
+            });
+            // A material setting, such as the one that makes hair dissolve, moves every part of a mesh. For each part: clip and setting > values.
+            var settings = parts.ToDictionary(p => p, p =>
+            {
+                string path = pathOf(p);
+                var found = new Dictionary<string, string>();
+                for (int i = 0; i < curves.Count; i++)
+                    foreach (var f in curves[i][path].Where(f => f.Binding.propertyName.StartsWith("material.") && TileLogic.OldTile(f.Binding.propertyName) < 0 && !Fades.IsLighting(f.Binding.propertyName.Substring("material.".Length))))
+                        found[i + "|" + f.Binding.propertyName] = string.Join(",", f.Curve.keys.Select(k => k.value.ToString("R")));
+                return found;
+            });
+            Func<Part, Part, int> clashes = (a, b) => settings[a].Count(s => settings[b].ContainsKey(s.Key) && settings[b][s.Key] != s.Value);
+
+            int saved = ActiveGroups().Sum(g => g.Count - 1), room = Mathf.Min(MaxSkinned - (Skinned() - saved), MaxMeshes - (all - saved));
+            // Step 4 can't lower the slots of a part that stays out, and needs about two for every merged mesh.
+            Func<int> loose = () => slots - ActiveGroups().Sum(g => g.Sum(p => p.Renderer.sharedMaterials.Length)) + 2 * ActiveGroups().Count;
+            while (room > 0)
+            {
+                var worst = ActiveGroups().SelectMany(g => g.Select(p => new { Part = p, Size = g.Count, Count = hides[p] + g.Where(o => o != p).Sum(o => clashes(p, o)) }))
+                    .Where(p => p.Count > 0).OrderByDescending(p => p.Count).FirstOrDefault();
+                if (worst == null) return;
+                // A group of two stops being a group, which costs one mesh as well.
+                var leave = worst.Size == 2 ? ActiveGroups().First(g => g.Contains(worst.Part)) : new List<Part> { worst.Part };
+                int group = worst.Part.Group;
+                foreach (Part part in leave) part.Group = 0;
+                if (loose() > MaxSlots)
+                {
+                    foreach (Part part in leave) part.Group = group;
+                    return;
+                }
+                room--;
+            }
         }
 
         // The tiles need a UV channel that no part uses. When there is none, the few parts that use the emptiest one stay out.

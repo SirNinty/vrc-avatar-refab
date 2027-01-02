@@ -18,6 +18,7 @@ namespace SomniumAvatarToolkit
         public List<MenuIdea> Ideas = new List<MenuIdea>();
         public List<Item> Tuning = new List<Item>(), NoRoom = new List<Item>(); // left out: only tune the lighting, or didn't fit
         public List<Item> NoEffect = new List<Item>(); // left out: nobody would see it change anything
+        internal static HashSet<Item> Must = new HashSet<Item>(); // the user wants these in the menu
         internal static HashSet<Item> HardToSee = new HashSet<Item>(); // the first to go when there is no room
         public int Total;
 
@@ -81,6 +82,7 @@ namespace SomniumAvatarToolkit
         // The higher, the more a player would miss it. A short combination costs 1, and a long one 6.
         static float CostToDrop(Item item)
         {
+            if (Must.Contains(item)) return 1000f;
             if (HardToSee.Contains(item)) return 0.5f;
             if (IsTuning(item)) return Useful.IsMatch(item.Label) ? 2f : 0.9f;
             if (item.IsColor) return 5f;

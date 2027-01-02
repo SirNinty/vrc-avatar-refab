@@ -130,12 +130,21 @@ namespace SomniumAvatarToolkit
             var newSteps = Steps(after).ToLookup(s => s.Toggle);
             var wrong = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
             int compared = 0;
+            // Color toggles that the menu doesn't work can be fixed on their starting color.
+            HashSet<string> menu = MenuPage.InMenu(finished);
+            var live = menu == null ? null : new HashSet<string>(MenuUse.Live(after, menu).Select(i => after.layers[i].name));
+            var idle = new SortedSet<string>();
             foreach (Step step in oldSteps)
             {
                 var problems = new List<string>();
                 List<Group> touched = byPath.SelectMany(g => g).Where(g => Touches(step.Clip, g)).ToList();
                 List<EditorCurveBinding> swaps = AnimationUtility.GetObjectReferenceCurveBindings(step.Clip)
                     .Where(b => b.propertyName.StartsWith("m_Materials", StringComparison.Ordinal) && byPath.Contains(b.path)).ToList();
+                if (live != null && swaps.Count > 0 && !live.Contains(step.LayerName))
+                {
+                    swaps.Clear();
+                    idle.Add(step.LayerName);
+                }
                 if (touched.Count + swaps.Count == 0) continue;
                 compared++;
 
@@ -171,6 +180,7 @@ namespace SomniumAvatarToolkit
             if (dead.Count > 0) log.AppendLine().AppendLine("Toggles or sliders that fade a material setting which is gone. Run step 8 first, because fading only works while the materials are locked. "
                 + "Materials that you combined in step 4 can't fade on their own any more:").AppendLine("  " + string.Join("\n  ", dead.Take(40)));
             if (unused.Count > 0) log.AppendLine().AppendLine("Nothing to do: these fade a material setting that is gone too, but they are not in the avatar's Somnium menu, so nobody can use them:").AppendLine("  " + string.Join("\n  ", unused.Take(40)));
+            if (idle.Count > 0) log.AppendLine().AppendLine("Colors not compared, because these toggles are not in the avatar's Somnium menu: " + string.Join(", ", idle));
             if (absent.Count > 0) log.AppendLine().AppendLine("Not found on the finished avatar, so not compared. That is fine for parts you deleted or rebuilt:").AppendLine("  " + string.Join("\n  ", absent));
             log.AppendLine().AppendLine("This compares what is visible and which materials are used. It doesn't notice skin poking through, or a slightly different shine.");
             return log.ToString();

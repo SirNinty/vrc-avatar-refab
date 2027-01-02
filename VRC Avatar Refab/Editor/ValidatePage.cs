@@ -270,6 +270,23 @@ namespace SomniumAvatarToolkit
 
         // ---- For Quick setup ----
 
+        // A sound without a clip does nothing in Somnium. In VRChat, a script could give it one.
+        internal Outcome AutoSounds()
+        {
+            double most;
+            var sounds = avatar.GetComponentsInChildren<AudioSource>(true);
+            if (!TryLimit(checks.First(c => c.Name == "Audio sources"), out most) || sounds.Length <= most) return Outcome.Skip("The avatar has " + sounds.Length + (sounds.Length == 1 ? " sound" : " sounds") + ", which fits.");
+            var given = new HashSet<string>(MeshBoxes.Controllers(avatar, controller).SelectMany(c => c.animationClips).Where(c => c != null).Distinct()
+                .SelectMany(c => AnimationUtility.GetObjectReferenceCurveBindings(c)).Where(b => b.type == typeof(AudioSource)).Select(b => b.path));
+            var silent = sounds.Where(s => s.clip == null && !given.Contains(AnimationUtility.CalculateTransformPath(s.transform, avatar.transform))).ToList();
+            string names = string.Join(", ", silent.Select(s => s.name));
+            foreach (var sound in silent) Undo.DestroyObjectImmediate(sound);
+            int left = avatar.GetComponentsInChildren<AudioSource>(true).Length;
+            string text = silent.Count == 0 ? "" : "Removed " + silent.Count + (silent.Count == 1 ? " empty sound" : " empty sounds") + " that had nothing to play. ";
+            return left <= most ? Outcome.Done(text + left + " of " + most + " sounds are left.", names)
+                : Outcome.Check(text + "The avatar still has " + left + " sounds, and Somnium allows " + most + ". Delete the ones you don't need. The final check names them.", names);
+        }
+
         internal Outcome AutoPictures()
         {
             double most;

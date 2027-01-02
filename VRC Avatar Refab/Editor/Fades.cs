@@ -71,12 +71,26 @@ namespace SomniumAvatarToolkit
             return false;
         }
 
-        // The sliders of this material on this mesh, so it has to stay a material of its own.
-        public static bool HasSlider(Material material, string path, IEnumerable<Use> uses)
+        static readonly Regex Lighting = new Regex(@"^_(Lighting\w*|PP\w+Multiplier)$");
+
+        // How bright the avatar looks in the world's light. Such a slider moves every material of a mesh in the same way.
+        public static bool IsLighting(string property)
         {
-            string setting, suffix;
-            return CanLock(material) && uses.Any(u => u.Path == path && (Split(material, u.Property, out setting, out suffix)
-                || material.HasProperty(u.Property) && material.GetTag(u.Property + "Animated", false, "") == "1"));
+            return Lighting.IsMatch(property);
+        }
+
+        // The settings of this material that sliders move on this mesh. "own" gets the ones that only move this material.
+        public static List<string> Sliders(Material material, string path, IEnumerable<Use> uses, List<string> own)
+        {
+            var shared = new List<string>();
+            if (!CanLock(material)) return shared;
+            foreach (Use use in uses.Where(u => u.Path == path))
+            {
+                string setting, suffix;
+                if (Split(material, use.Property, out setting, out suffix)) own.Add(setting);
+                else if (material.HasProperty(use.Property) && material.GetTag(use.Property + "Animated", false, "") == "1") shared.Add(use.Property);
+            }
+            return shared.Distinct().ToList();
         }
 
         // Puts missing marks back, and returns the materials that changed. Without "apply" it only returns the ones that would change. "unlock" gets called first with the locked ones that need it.

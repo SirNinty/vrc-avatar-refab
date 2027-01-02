@@ -39,6 +39,7 @@ namespace SomniumAvatarToolkit
             public int RepeatX = 1, RepeatY = 1;
             public Dictionary<int, Vector2> Uvs; // vertex > UV, moved into the 0-1 square
             public RectInt Rect;               // where it goes in the texture, without padding
+            public List<string> Sliders = new List<string>(); // lighting settings that sliders move, the same for the whole mesh
         }
 
         class Plan
@@ -369,7 +370,8 @@ namespace SomniumAvatarToolkit
         }
 
         // For Quick setup. Combines only when it has to, and leaves the most special-looking materials out as long as it still fits.
-        internal Outcome Auto()
+        // "menu" has the parameters that the Somnium menu will work, and "defaults" how the avatar starts.
+        internal Outcome Auto(ICollection<string> menu, Dictionary<string, float> defaults)
         {
             int before = Slots();
             if (before <= MaxSlots) return Outcome.Skip("The avatar has " + before + " material slots, and Somnium allows " + MaxSlots + ".");
@@ -380,6 +382,16 @@ namespace SomniumAvatarToolkit
             leftOut.Clear();
             Run(false);
             if (result.Contains("STOPPED:")) return Outcome.Stop("The materials could not be combined.", result);
+            var settled = new List<string>();
+            if (expected > MaxSlots && menu != null)
+            {
+                // Color toggles without a button keep these materials apart, and nobody can use them.
+                settled = MenuUse.Settle(avatar, controller, MergedRenderers(), menu, defaults);
+                if (LockedMaterials().Length > 0) UnlockThem(); // the starting color can be another material
+                if (settled.Count > 0) Run(false);
+                if (result.Contains("STOPPED:")) return Outcome.Stop("The materials could not be combined.", result);
+            }
+            string colors = settled.Count == 0 ? "" : "\nThese color toggles have no place in the menu, so their starting color is fixed now to save slots: " + string.Join(", ", settled) + ".";
             if (expected < MaxSlots)
             {
                 leftOut.AddRange(choices.Where(c => c.Weight >= 2).OrderByDescending(c => c.Weight).Take(MaxSlots - expected).Select(c => c.Material));
@@ -398,8 +410,8 @@ namespace SomniumAvatarToolkit
             if (result.Contains("STOPPED:")) return Outcome.Stop("The materials could not be combined.", result);
             int after = Slots();
             string text = "Brought " + before + " material slots down to " + after + ".";
-            if (after > MaxSlots) return Outcome.Check(text + " Somnium allows " + MaxSlots + ", so cut another mesh, or merge more parts in step 3.", result);
-            return changed.Length > 0 ? Outcome.Check(text + " These can look a little different, so compare them with the original:\n" + changed, result) : Outcome.Done(text, result);
+            if (after > MaxSlots) return Outcome.Check(text + " Somnium allows " + MaxSlots + ", so cut another mesh, or merge more parts in step 3." + colors, result);
+            return changed.Length > 0 || colors.Length > 0 ? Outcome.Check(text + (changed.Length > 0 ? " These can look a little different, so compare them with the original:\n" + changed : "") + colors, result) : Outcome.Done(text, result);
         }
 
         List<SkinnedMeshRenderer> MergedRenderers()
@@ -487,7 +499,10 @@ namespace SomniumAvatarToolkit
                 // Combining works with Poiyomi's settings. lilToon has other ones, such as its shadow colors, which would get lost.
                 if (Shaders.IsLilToon(material)) { plan.Notes.Add("Kept because it uses lilToon, which this step can't combine yet: " + material.name); continue; }
                 if (swapped.Contains(slot)) { plan.Notes.Add("Kept for its color toggle: " + material.name); continue; }
-                if (Fades.HasSlider(material, plan.Path, uses)) { plan.Notes.Add("Kept because a slider changes it: " + material.name); continue; }
+                var own = new List<string>();
+                List<string> sliders = Fades.Sliders(material, plan.Path, uses, own);
+                own.AddRange(sliders.Where(s => !Fades.IsLighting(s)));
+                if (own.Count > 0) { plan.Notes.Add("Kept because a slider changes its " + string.Join(", ", own.Distinct().Take(3)) + ": " + material.name); continue; }
                 if (Number(material, "_Mode", 0) >= 2) { plan.Notes.Add("Kept because it is see-through: " + material.name); continue; }
                 if (Maps.Any(m => material.HasProperty(m) && material.GetTexture(m) != null
                     && (material.GetTextureScale(m) != Vector2.one || material.GetTextureOffset(m) != Vector2.zero)))
@@ -495,7 +510,7 @@ namespace SomniumAvatarToolkit
                     plan.Notes.Add("Kept because its textures are scaled or moved: " + material.name);
                     continue;
                 }
-                var item = new Item { Slot = slot, Material = material, Triangles = mesh.GetTriangles(slot, true) };
+                var item = new Item { Slot = slot, Material = material, Triangles = mesh.GetTriangles(slot, true), Sliders = sliders };
                 item.Plain = Maps.All(m => Map(material, m) == null);
                 if (!item.Plain && uv.Count != mesh.vertexCount) { plan.Notes.Add("Kept because it has no UVs: " + material.name); continue; }
                 if (!item.Plain && !FitUvs(item, uv))
@@ -941,6 +956,9 @@ namespace SomniumAvatarToolkit
             Material start = StartOf(plan.Items);
             var material = new Material(start) { name = name };
             MaterialExtras.Clean(material, plan.Items.Select(i => i.Material), Maps);
+            // Keeps the lighting sliders moving once it is locked.
+            foreach (string setting in plan.Items.SelectMany(i => i.Sliders).Distinct())
+                if (material.HasProperty(setting)) material.SetOverrideTag(setting + "Animated", "1");
             material.SetColor("_Color", Color.white);
             material.SetTexture("_MainTex", Save(color, size, 1, folder, name + "_Color", true, false));
             material.SetTexture("_BumpMap", Save(normal, size, 1, folder, name + "_Normal", false, true));

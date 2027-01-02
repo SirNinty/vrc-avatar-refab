@@ -115,6 +115,7 @@ namespace SomniumAvatarToolkit
         void Lock()
         {
             if (avatar == null) return;
+            onlyLighting = false;
             var unsure = new List<string>();
             var clips = Controllers().SelectMany(c => c.animationClips).Where(c => c != null).Distinct().ToList();
             var faded = AnimatorConnect.MarkFromExport(avatar, clips).ToList();
@@ -141,6 +142,7 @@ namespace SomniumAvatarToolkit
                 string.Join("\n  ", unsure.Distinct().Take(20)) + (unsure.Distinct().Count() > 20 ? "\n  and more" : "") +
                 "\nIf a slider stopped working, unlock its material, right-click the setting in the Inspector, mark it as animated, and lock again.\n";
             int left = Find().Keys.Count(m => !IsLocked(m));
+            onlyLighting = left == 0 && unsure.Count > 0 && unsure.All(u => Fades.IsLighting(u.Split(' ')[0]));
             verdict = left > 0 ? Verdict.Yellow(left + (left == 1 ? " material is" : " materials are") + " still unlocked. The result below names them.")
                 : unsure.Count > 0 ? Verdict.Yellow("Everything is locked, but some sliders may no longer move. The result below names them.")
                 : Verdict.Green("Done: every Poiyomi material is locked.");
@@ -148,12 +150,14 @@ namespace SomniumAvatarToolkit
             Repaint();
         }
 
+        bool onlyLighting; // the sliders that may not move only change the brightness of a few materials
+
         // For Quick setup.
         internal Outcome Auto()
         {
             if (Find().Count == 0) return Outcome.Skip("No Poiyomi materials, and only those need locking.");
             Lock();
-            return verdict.Skip ? Outcome.Done("Every Poiyomi material is locked.", result) : Outcome.Check(verdict.Text, result);
+            return verdict.Skip || onlyLighting ? Outcome.Done("Every Poiyomi material is locked.", result) : Outcome.Check(verdict.Text, result);
         }
 
         string Report(string title, Dictionary<Material, bool> materials)

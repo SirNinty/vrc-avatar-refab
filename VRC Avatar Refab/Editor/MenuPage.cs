@@ -450,13 +450,22 @@ namespace SomniumAvatarToolkit
         // Ticks everything, makes the sets, and then combines or leaves out as little as possible until it fits.
         void SuggestMenu()
         {
+            SuggestMenu(null, null, true);
+        }
+
+        // "always" and "never" have parameters whose items the user wants in the menu, or doesn't.
+        void SuggestMenu(ICollection<string> always, ICollection<string> never, bool look)
+        {
             before = JsonUtility.ToJson(settings);
             foreach (var offer in Offers()) MakeSet(offer);
-            ReadPlaces();
+            if (look) ReadPlaces();
+            Func<Item, bool> must = i => always != null && i.Parts.Any(always.Contains), not = i => never != null && !must(i) && i.Parts.Any(never.Contains);
             bool gestures = items.All(i => i.Kind != Kind.Gesture) || items.Any(i => i.Kind == Kind.Gesture && i.Ticked);
             var wanted = items.Where(i => i.Kind != Kind.Gap && (i.Ticked || !i.Internal) && !(i.Kind == Kind.Gesture && !gestures) && !(MenuPlan.IsRealColor(i) && !keepColors) &&
                                           !(i.Parts.Length > 0 && i.Kind != Kind.Gesture && i.Parts.All(leftovers.Contains)) && !i.Parts.Any(drivers.Presets.Contains) && !AllGone(i)).ToList();
-            var noEffect = wanted.Where(i => GlowNote(i) == GlowCheck.Nothing).ToList();
+            wanted = items.Where(i => i.Kind != Kind.Gap && (must(i) || wanted.Contains(i) && !not(i))).ToList();
+            MenuPlan.Must = new HashSet<Item>(wanted.Where(must));
+            var noEffect = wanted.Where(i => !must(i) && GlowNote(i) == GlowCheck.Nothing).ToList();
             wanted = wanted.Except(noEffect).ToList();
             MenuPlan.HardToSee = new HashSet<Item>(wanted.Where(i => GlowNote(i) != null));
             var real = wanted.Where(Counts).ToList();
@@ -471,17 +480,78 @@ namespace SomniumAvatarToolkit
             Repaint();
         }
 
-        // For Quick setup: takes the suggested menu, and sets it up.
-        internal Outcome Auto(bool colors, bool gestures)
+        // One line in Quick setup's list of what goes in the menu.
+        internal class Row
+        {
+            public string Label, Where;
+            public string[] Parts;
+            public bool In;
+        }
+
+        [NonSerialized] string fresh; // the items before anything was suggested
+
+        // For Quick setup: the menu it would make, without changing anything on the avatar.
+        internal List<Row> Preview(bool colors, bool gestures, ICollection<string> always, ICollection<string> never)
+        {
+            bool first = fresh == null;
+            if (first)
+            {
+                Scan();
+                fresh = JsonUtility.ToJson(settings);
+            }
+            else settings = JsonUtility.FromJson<Settings>(fresh);
+            built.Clear();
+            keepColors = colors;
+            foreach (var item in items.Where(i => i.Kind == Kind.Gesture)) item.Ticked = gestures;
+            SuggestMenu(always, never, first);
+            var rows = new List<Row>();
+            foreach (var item in items.Where(i => Counts(i) && (i.Ticked || !i.Internal) && !i.Parts.All(leftovers.Contains) && !i.Parts.Any(drivers.Presets.Contains)))
+            {
+                var idea = plan.Ideas.Find(i => i.Items.Contains(item));
+                rows.Add(new Row
+                {
+                    Label = item.Label, Parts = item.Parts, In = item.Ticked,
+                    Where = !item.Ticked ? "left out" : idea != null ? "in " + idea.Name + ", with " + string.Join(", ", idea.Items.Where(i => i != item).Select(i => i.Label)) : ""
+                });
+            }
+            return rows;
+        }
+
+        [SerializeField] bool chosen; // Quick setup has picked the items, so that later steps know what can still change
+
+        // For Quick setup: picks what goes in the menu, without making it yet.
+        internal Outcome Choose(bool colors, bool gestures, ICollection<string> always, ICollection<string> never)
+        {
+            if (items.Count == 0) return Outcome.Skip("The animator has no toggles, so there is no menu to make.");
+            keepColors = colors;
+            foreach (var item in items.Where(i => i.Kind == Kind.Gesture)) item.Ticked = gestures;
+            SuggestMenu(always, never, true);
+            UsePlan();
+            chosen = true;
+            return Outcome.Done("Picked what goes in the menu.");
+        }
+
+        // The parameters that the menu is going to work, with the ones that were on the avatar already.
+        internal HashSet<string> Chosen()
+        {
+            if (!chosen) return null;
+            var found = new HashSet<string>(items.Where(i => i.Ticked).SelectMany(i => i.Parts));
+            SerializedObject data;
+            SerializedProperty config;
+            if (!FindConfig(out data, out config)) return found;
+            var list = config.FindPropertyRelative("Parameters");
+            for (int i = 0; i < list.arraySize; i++) found.Add(list.GetArrayElementAtIndex(i).FindPropertyRelative("Name").stringValue);
+            return found;
+        }
+
+        // For Quick setup: sets up the menu that Choose picked.
+        internal Outcome Auto(bool colors, bool gestures, ICollection<string> always, ICollection<string> never)
         {
             if (items.Count == 0) return Outcome.Skip("The animator has no toggles, so there is no menu to make.");
             SerializedObject data;
             SerializedProperty config;
             if (!FindConfig(out data, out config)) return Outcome.Stop("Somnium's avatar component is missing. Select the avatar, add Avatar SDK Config with Add Component in the Inspector, then try again.");
-            keepColors = colors;
-            foreach (var item in items.Where(i => i.Kind == Kind.Gesture)) item.Ticked = gestures;
-            SuggestMenu();
-            UsePlan();
+            if (!chosen) Choose(colors, gestures, always, never);
             // Combining can leave an item with more buttons than planned.
             var extra = new List<string>();
             while (Over() > 0)
@@ -1160,6 +1230,7 @@ namespace SomniumAvatarToolkit
         {
             plan = null;
             planned = "";
+            chosen = false;
             ideas.Clear();
             Load();
         }
@@ -1705,6 +1776,11 @@ namespace SomniumAvatarToolkit
         // Parameters outside Somnium's list keep the controller's own default, so those must match the intended look.
         void SetDefaults(AnimatorController output)
         {
+            AnimatorConnect.SetDefaults(output, Defaults(output));
+        }
+
+        internal Dictionary<string, float> Defaults(AnimatorController output)
+        {
             // VRChat's own list first, because it also has settings that never become a menu item.
             int files = vrcFiles;
             var defaults = new Dictionary<string, float>(ReadVrcMenus(output.parameters.Select(p => p.name).ToList()).Defaults);
@@ -1716,8 +1792,7 @@ namespace SomniumAvatarToolkit
             // VRChat fills these in from how hard the hand is squeezed. Somnium does not, and at 0 a fist would show nothing.
             defaults["GestureLeftWeight"] = 1f;
             defaults["GestureRightWeight"] = 1f;
-
-            AnimatorConnect.SetDefaults(output, defaults);
+            return defaults;
         }
 
         // Makes the copy listen to the item's new parameter instead of the original ones.

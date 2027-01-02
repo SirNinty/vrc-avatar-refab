@@ -19,8 +19,12 @@ namespace SomniumAvatarToolkit
         internal static GUIStyle ReportStyle { get { return report ?? (report = new GUIStyle(EditorStyles.textArea) { wordWrap = true }); } }
         internal static GUIStyle TitleStyle { get { return title ?? (title = new GUIStyle(EditorStyles.boldLabel) { wordWrap = true }); } }
 
-        protected GameObject avatar { get { return Window != null ? Window.Avatar : null; } }
-        protected AnimatorController controller { get { return Window != null ? Window.Controller : null; } }
+        // For a look at toggles that aren't connected to the avatar yet.
+        [NonSerialized] internal GameObject StandInAvatar;
+        [NonSerialized] internal AnimatorController StandInController;
+
+        protected GameObject avatar { get { return StandInAvatar != null ? StandInAvatar : Window != null ? Window.Avatar : null; } }
+        protected AnimatorController controller { get { return StandInController != null ? StandInController : Window != null ? Window.Controller : null; } }
 
         // The copy buttons are only in the debug version.
         internal static bool CopyButton(string label, params GUILayoutOption[] options)
